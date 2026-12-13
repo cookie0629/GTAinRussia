@@ -1,0 +1,15 @@
+node_modules/
+dist/
+.npm-cache/
+.local/
+.env
+Win64/
+Build/
+Unreal/**/Binaries/
+Unreal/**/DerivedDataCache/
+Unreal/**/Saved/
+Unreal/**/Intermediate/
+Unreal/**/Service/
+Unreal/**/*.sln
+Unreal/**/.vs/
+Unreal/RusLife/Content/CastSource/
