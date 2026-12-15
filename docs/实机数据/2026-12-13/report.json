@@ -1,0 +1,81 @@
+{
+  "run": "UE-20261213-184840",
+  "overall": {
+    "seconds": 1799.94,
+    "frames": 53307.0,
+    "averageFPS": 29.62,
+    "medianOneSecondFPS": 30.0,
+    "lowestOneSecondFPS": 7.79,
+    "worstFrameMs": 179.33,
+    "over35msPercent": 2.85
+  },
+  "scenes": {
+    "street": {
+      "seconds": 300.93,
+      "frames": 9010.0,
+      "averageFPS": 29.94,
+      "medianOneSecondFPS": 30.0,
+      "lowestOneSecondFPS": 23.0,
+      "worstFrameMs": 63.67,
+      "over35msPercent": 0.69
+    },
+    "arch": {
+      "seconds": 301.2,
+      "frames": 8826.0,
+      "averageFPS": 29.3,
+      "medianOneSecondFPS": 30.0,
+      "lowestOneSecondFPS": 13.7,
+      "worstFrameMs": 105.55,
+      "over35msPercent": 6.46
+    },
+    "shop": {
+      "seconds": 300.07,
+      "frames": 8842.0,
+      "averageFPS": 29.47,
+      "medianOneSecondFPS": 30.0,
+      "lowestOneSecondFPS": 15.46,
+      "worstFrameMs": 113.92,
+      "over35msPercent": 3.96
+    },
+    "conversation": {
+      "seconds": 299.64,
+      "frames": 8796.0,
+      "averageFPS": 29.36,
+      "medianOneSecondFPS": 30.0,
+      "lowestOneSecondFPS": 7.79,
+      "worstFrameMs": 179.33,
+      "over35msPercent": 3.31
+    },
+    "cafe": {
+      "seconds": 299.03,
+      "frames": 8950.0,
+      "averageFPS": 29.93,
+      "medianOneSecondFPS": 30.0,
+      "lowestOneSecondFPS": 20.0,
+      "worstFrameMs": 75.46,
+      "over35msPercent": 0.49
+    },
+    "apartment entrance": {
+      "seconds": 299.07,
+      "frames": 8883.0,
+      "averageFPS": 29.7,
+      "medianOneSecondFPS": 30.0,
+      "lowestOneSecondFPS": 12.72,
+      "worstFrameMs": 140.71,
+      "over35msPercent": 2.3
+    }
+  },
+  "peakWorkingSetMiB": 1973.0,
+  "peakDedicatedMiB": 0.0,
+  "peakSharedMiB": 1290.0,
+  "firstPlaybackMsByActorAndKind": [
+    952.9,
+    327.4,
+    472.5,
+    284.6,
+    172.4,
+    169.5
+  ],
+  "cachedAndFirstPlaybacks": 50,
+  "medianRequestToPlaybackMs": 43.6
+}

@@ -102,8 +102,7 @@ struct Session
     std::array<Point, 9> actors{};
     std::string pending, line, zh, heard, typed, status = "正在连接本机存档…", id, gesture;
     int serial = 0, actor = 0, target = 0, action = -1, level = 0, menu = 0, page = 0, scroll = 0, selection = 0;
-    bool busy = false, ready = false, recording = false, write = false, translation = false, hints = true,
-         canImport = false;
+    bool busy = false, ready = false, recording = false, write = false, translation = false, hints = true;
     float statusUntil = 99999, gestureUntil = 0, walked = 0, elapsed = 0;
     Soundtrack audio;
     Session()
@@ -188,12 +187,11 @@ struct Session
                 }
                 if (!stale && m.contains("cards") && m.contains("actor"))
                     cards = m["cards"];
-                canImport = m.value("canImport", false);
                 ready = true;
                 if (type == "ready")
                 {
                     notify("Tab  手机     M  地图     E  交谈 / 互动     F  重听房东留言");
-                    if (!canImport && state["revision"] == 0)
+                    if (state["revision"] == 0)
                         request("letter");
                 }
             }
@@ -346,8 +344,6 @@ struct Session
         {
             if (menu == 3 && IsKeyPressed(KEY_F1))
                 LocalHost::Send(R"({"kind":"health"})");
-            if (canImport && IsKeyPressed(KEY_I))
-                LocalHost::Send(R"({"kind":"import"})");
             if (menu == 1)
             {
                 if (IsKeyPressed(KEY_LEFT))

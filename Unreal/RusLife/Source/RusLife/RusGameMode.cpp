@@ -335,8 +335,6 @@ void ARusGameMode::HandleKeys()
     {
         if (Menu == 3 && Key(EKeys::F1))
             Http(TEXT("health"));
-        if (Menu == 3 && Key(EKeys::I) && AllowImport)
-            Http(TEXT("import"));
         if (Menu == 3 && Key(EKeys::Q))
         {
             Quitting = true;

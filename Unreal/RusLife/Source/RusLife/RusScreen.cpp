@@ -171,8 +171,6 @@ void ARusGameMode::Present()
         Sheet = TEXT("俄区生活    /    СВЕТЛОГРАД\n\nWASD 行走    Shift 快走    鼠标 视角    E 互动\n\nTab 手机    M "
                      "地图    F 房东留言    F1 测试连接\n\n") +
                 Costs;
-        if (AllowImport)
-            Sheet += TEXT("\n\nI 导入旧存档");
         Sheet += TEXT("\n\nEsc 返回    Q 保存并退出");
     }
     else if (Menu == 2)

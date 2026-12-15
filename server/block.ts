@@ -76,7 +76,7 @@ export type City = {
   inventory: Record<string, number>
   words: { ru: string; zh: string }[]
   bonds: Partial<Record<Lead, Relationship>>
-  sceneLevels: Record<string, Level | 'B2' | 'C1'>
+  sceneLevels: Record<string, Level>
   invitations: string[]
   photo: 'none' | 'invited' | 'booked' | 'taken' | 'paid'
   dropped: boolean
@@ -184,17 +184,6 @@ export function talk(s: State, p: Resident) {
         }[p],
         lines: [] as Line[],
       }
-  if (
-    s.job &&
-    isLead(p) &&
-    s.job.career === ({ lena: 'retail', timur: 'delivery', sonya: 'culture' } as const)[p]
-  ) {
-    // The corner shop, courier stop and pop-up stage host the first local orders.
-    const workDistrict = ({ lena: 'market', timur: 'depot', sonya: 'campus' } as const)[p]
-    const work = conversation({ ...s, district: workDistrict }, p)
-    base.lines = work.lines
-    base.greeting = work.greeting
-  }
   if (!isLead(p)) {
     base.lines.push({
       id: 'route',
@@ -307,12 +296,7 @@ export function settle(s: State, p: Resident, id: string) {
       note(s, '交付演出照片，收入 400 ₽。')
       return 'Какие живые кадры! Спасибо. Вот твои четыреста рублей.'
   }
-  const result = resolveLine(s, p, id)
-  if (id === 'work') {
-    s.journal.at(-1)!.text = '接下本地兼职，继续与' + people[p].zh + '商量细节。'
-    return talk(s, p).greeting
-  }
-  return result
+  return resolveLine(s, p, id)
 }
 export function localAction(s: State, action: string) {
   const c = cityOf(s)

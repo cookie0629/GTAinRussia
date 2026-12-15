@@ -355,8 +355,6 @@ struct Overlay
             text("WASD  行走     Shift  快走     鼠标  视角", x + 25, y + 91, 19);
             text("E  互动     Tab  手机     M  地图     F  留言", x + 25, y + 133, 19);
             text("F1  测试云服务     F11  全屏切换", x + 25, y + 175, 19);
-            if (s.canImport)
-                text("I  导入旧存档", x + 25, y + 216, 19, Gold);
             if (!s.usage.empty())
                 text("今日云端估算   $" + s.usage.at("estimatedUSD").dump() + "   /   $" +
                          s.usage.at("limitUSD").dump(),

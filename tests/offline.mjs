@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-const bundle = resolve(process.argv[2] || 'Win64')
+const bundle = resolve(process.argv[2] ?? 'Build/Playtest/Windows/RusLife/Service')
 const { desktop } = await import(pathToFileURL(join(bundle, 'server/desktop.ts')))
 const folder = await mkdtemp(join(tmpdir(), 'ruslife-bench-'))
 const game = desktop(folder, crypto.randomUUID(), {

@@ -28,21 +28,12 @@ if ($Mode -eq 'Game') {
   exit 0
 }
 if ($Playtest -and $Mode -eq 'Shipping') {
-  # Reuse the last cook for code-only builds while the original game is open.
+  # Reuse the packaged content in place for code-only builds.
   # A change to Content, Plugins or Config needs a full BuildCookRun.
-  $staged=Join-Path $root 'Build/Windows'
-  if (!(Test-Path "$staged/RusLife/Content/Paks/RusLife-Windows.ucas")){throw 'Build a full Shipping version first.'}
+  $play=Join-Path $root 'Build/Playtest/Windows'
+  if (!(Test-Path "$play/RusLife/Content/Paks/RusLife-Windows.ucas") -or !(Test-Path "$play/RusLife.exe")){throw 'Build a full Shipping version first.'}
   & $build RusLife Win64 Shipping "-Project=$project" -WaitMutex -NoHotReloadFromIDE -MaxParallelActions=4
   if ($LASTEXITCODE) {throw "Playtest compilation failed ($LASTEXITCODE)"}
-  $play=Join-Path $root 'Build/Playtest/Windows'
-  [void][System.IO.Directory]::CreateDirectory($play)
-  foreach($file in 'RusLife.exe','NOTICES.txt'){
-    Copy-Item -LiteralPath "$staged/$file" -Destination "$play/$file" -Force
-  }
-  foreach($folder in 'Engine','RusLife/Binaries','RusLife/Content'){
-    [void][System.IO.Directory]::CreateDirectory("$play/$folder")
-    Copy-Item -Path "$staged/$folder/*" -Destination "$play/$folder" -Recurse -Force
-  }
   $exe='RusLife-Win64-Shipping'
   foreach($ext in 'exe','pdb'){
     if ($ext -eq 'pdb' -and !(Test-Path -LiteralPath "$root/Unreal/RusLife/Binaries/Win64/$exe.$ext")) {continue}
@@ -57,11 +48,12 @@ if ($Playtest -and $Mode -eq 'Shipping') {
 & $build RusLifeEditor Win64 Development "-Project=$project" -WaitMutex -NoHotReloadFromIDE -MaxParallelActions=4
 if ($LASTEXITCODE) {throw "Editor compilation failed ($LASTEXITCODE)"}
 if ($Mode -eq 'Editor') {Write-Host "Open $project with $Engine\Engine\Binaries\Win64\UnrealEditor.exe"; exit 0}
-$out=Join-Path $root 'Build'
+$out=Join-Path $root 'Build/Playtest'
 & $uat BuildCookRun "-project=$project" -noP4 -platform=Win64 -clientconfig=Shipping -build -cook -stage -pak -iostore -archive "-archivedirectory=$out" -utf8output -unattended
 if ($LASTEXITCODE) {throw "BuildCookRun failed ($LASTEXITCODE)"}
 $bundle=Join-Path $out 'Windows/RusLife'
 if (!(Test-Path -LiteralPath "$bundle/Binaries/Win64/RusLife-Win64-Shipping.exe")) {throw "Shipping executable missing"}
 & "$PSScriptRoot/Stage-Service.ps1" -Destination "$bundle/Service"
 & "$PSScriptRoot/Stage-Models.ps1" -Destination "$bundle/Service"
+Copy-Item -LiteralPath "$root/docs/俄区生活试玩指南.md" -Destination "$out/Windows/试玩指南.md" -Force
 Write-Host "Shipping build ready: $out\Windows\RusLife.exe"

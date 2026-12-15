@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { WebSocket } from 'ws'
-import { initial } from '../src/world.ts'
+import { careers, initial, type Career } from '../src/world.ts'
 import { desktop } from '../server/desktop.ts'
-import { positions, places, cityOf, type Resident, type Vec } from '../server/block.ts'
+import { positions, places, cityOf, talk, type Resident, type Vec } from '../server/block.ts'
 import { respond, type Turn } from '../server/russian.ts'
 const token = 'test-123456789012345678901234567890'
 const local = { CITY_SYSTEM_VOICE: 'off' }
@@ -29,8 +29,13 @@ async function game(t: import('node:test').TestContext, env: NodeJS.ProcessEnv =
   const say = (actor: Resident, text: string) =>
     submit('talk', positions(app.read())[actor], { actor, text })
   const interact = (target: string, point: Vec) => submit('interact', point, { target })
+  const settleIn = async () => {
+    await say('lena', 'Можно забрать ключи?')
+    await interact('door', places.door)
+    await interact('drop', places.luggage)
+    await submit('rest', places.bed)
+  }
   return {
-    dir,
     get app() {
       return app
     },
@@ -38,6 +43,7 @@ async function game(t: import('node:test').TestContext, env: NodeJS.ProcessEnv =
     restart,
     say,
     interact,
+    settleIn,
   }
 }
 test('two days, one physical delivery, purchase, private memories and a concert survive process restarts', async (t) => {
@@ -89,24 +95,87 @@ test('two days, one physical delivery, purchase, private memories and a concert 
   await g.say('sonya', 'Вот фотографии с концерта.')
   assert.equal(g.app.read().money, before + 640)
 })
-test('legacy progress imports only into an empty Windows save, and concurrent updates never pay twice', async (t) => {
-  const g = await game(t),
-    s = initial()
-  s.day = 9
-  s.money = 590
-  s.xp.retail = 2
-  s.key = true
-  await writeFile(join(g.dir, 'import.json'), JSON.stringify(s))
-  const imported = g.app.importOld()
-  assert.equal(imported.state.version, 2)
-  assert.equal(imported.state.xp.retail, 2)
-  assert.throws(() => g.app.importOld())
+test('concurrent purchases settle only once and survive a restart', async (t) => {
+  const g = await game(t)
+  assert.equal(g.app.read().version, 2)
   const results = await Promise.allSettled([
     g.say('lena', 'Дайте хлеб.'),
     g.say('lena', 'Дайте хлеб.'),
   ])
   assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1)
-  assert.equal(g.app.read().money, 521)
+  await g.restart()
+  assert.equal(g.app.read().money, 1781)
+  assert.deepEqual(g.app.read().city!.inventory, { bread: 1 })
+})
+test('scene assistance and a rescheduled shift persist, with the wage paid just once', async (t) => {
+  const g = await game(t)
+  await g.submit('level', places.counter, { target: 'B1' })
+  await g.submit('level', places.stage, { target: 'C1' })
+  await g.settleIn()
+  await g.say('sonya', 'Давайте встретимся вечером во дворе.')
+  await g.say('lena', 'Я обещал прийти во двор. Можно выйти утром?')
+  await g.restart()
+  assert.deepEqual(g.app.read().city!.sceneLevels, { store: 'B1', cafe: 'C1' })
+  assert.equal(g.app.read().shift, 'reschedule')
+  assert.equal(g.app.read().money, 1850 - 90)
+  await g.submit('rest', places.bed)
+  assert.equal(g.app.read().shift, 'fulfilled')
+  assert.equal(g.app.read().money, 1850 - 180 + 260)
+  await g.submit('rest', places.bed)
+  assert.equal(g.app.read().money, 1850 - 270 + 260)
+})
+for (const career of Object.keys(careers) as Career[]) {
+  test(`${career} orders and equipment work through the dialogue cards on consecutive days`, async (t) => {
+    const g = await game(t)
+    const { person, collectible } = careers[career]
+    const choose = async (id: string) => {
+      const card = talk(g.app.read(), person).lines.find((l) => l.id === id)
+      assert.ok(card, `Missing ${id} for ${person}`)
+      await g.say(person, card.ru)
+    }
+    await g.settleIn()
+    for (const pay of [320, 640]) {
+      const before = g.app.read().money
+      await choose('work')
+      await choose('confirm')
+      assert.equal(g.app.read().job?.stage, 1)
+      await choose('finish')
+      assert.equal(g.app.read().job, null)
+      assert.equal(g.app.read().money, before + pay)
+      assert.ok(!talk(g.app.read(), person).lines.some((l) => l.id === 'work'))
+      if (pay === 320) {
+        await choose('upgrade')
+        assert.equal(g.app.read().money, before + pay - 650)
+        await g.submit('rest', places.bed)
+        await g.restart()
+      }
+    }
+    assert.equal(g.app.read().xp[career], 2)
+    assert.equal(g.app.read().collections.filter((v) => v === collectible).length, 1)
+  })
+}
+test('desktop HTTP actions require a token and handle duplicate and stale requests', async (t) => {
+  const g = await game(t)
+  const srv = g.app.server
+  await new Promise<void>((ready) => srv.listen(0, '127.0.0.1', ready))
+  const url = 'http://127.0.0.1:' + (srv.address() as { port: number }).port + '/api/'
+  const headers = { Authorization: 'Bearer ' + token }
+  const buy = (id: string) => fetch(url + 'action', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      kind: 'talk', actor: 'lena', point: places.counter, text: 'Дайте хлеб.', id, revision: 0,
+    }),
+  })
+  assert.equal((await fetch(url + 'state')).status, 403)
+  assert.equal((await buy('buy-1')).status, 200)
+  assert.equal((await buy('buy-1')).status, 200)
+  assert.equal((await buy('buy-2')).status, 400)
+  const response = await fetch(url + 'state', { headers })
+  assert.equal(response.status, 200)
+  const { state } = await response.json() as { state: ReturnType<typeof initial> }
+  assert.equal(state.revision, 1)
+  assert.equal(state.money, 1781)
 })
 test('Russian conversation fixtures cover everyday topics, all actors and cautious settlement', async (t) => {
   const g = await game(t)

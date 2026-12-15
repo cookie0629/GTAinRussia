@@ -17,10 +17,11 @@ ws.on('error', () => emit({ type: 'error', error: '本地语音服务连接失�
 await new Promise<void>((done) => ws.once('open', done))
 async function request(path: string, type: string) {
   const res = await fetch('http://' + host + path, {
-    method: path === '/api/import' ? 'POST' : 'GET',
     headers: auth,
   })
-  emit({ type: res.ok ? type : 'error', ...(await res.json()) })
+  const data = await res.json()
+  if (data && typeof data === 'object') emit({ type: res.ok ? type : 'error', ...data })
+  else emit({ type: 'error', error: '本地服务返回的内容无效。' })
 }
 await request('/api/state', 'ready')
 const input = createInterface({ input: process.stdin, terminal: false })
@@ -28,7 +29,6 @@ for await (const line of input) {
   try {
     const data = JSON.parse(line)
     if (data.kind === 'health') void request('/api/health', 'health')
-    else if (data.kind === 'import') await request('/api/import', 'ready')
     else ws.send(line)
   } catch {
     emit({ type: 'error', error: '请求处理失败。' })

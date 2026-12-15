@@ -1,4 +1,3 @@
-import { shopQuote } from './business.ts'
 import { careers, people, shipmentPresent, type Career, type Person, type State } from './world.ts'
 
 export interface Line {
@@ -85,24 +84,15 @@ const upgrade = line(
   'купить · оборудование',
   /оборудован|купить|техник|велосипед/,
 )
-const run = line(
-  'operate',
-  'Открываемся! Заказы на сегодня готовы.',
-  '开门营业，处理今天的订单。',
-  'открыться · заказы',
-  /откры|заказ|готов|работ/,
-)
 const waves: Record<Person, string> = {
   lena: 'Добрый день! Вы, кажется, недавно в нашем дворе?',
   timur: 'Привет! Нужен адрес? Я тут каждый проезд знаю.',
   sonya: 'Привет! Слышите музыку? Это наша репетиция.',
-  irina: 'Добрый день. Вы по поводу помещения на набережной?',
 }
 const stories: Record<Person, string> = {
   lena: 'Хочу хоть раз закрыть магазин пораньше и выпить чаю с сестрой. Только кому оставить кассу?',
   timur: 'Коплю на фургон. Будет своя команда — и никто не заставит нас ездить без перерыва.',
   sonya: 'Я обещала музыкантам гонорар. Нужен человек, который поручится за площадку.',
-  irina: 'Здесь живут семьи. Мне нужен арендатор, с которым соседи смогут договориться.',
 }
 export const personCareer = (p: Person): Career | undefined =>
   (Object.keys(careers) as Career[]).find((c) => careers[c].person === p)
@@ -225,36 +215,6 @@ const blamed = '把交接失误推给了我。'
 const apologized = '主动承认失误，一起修正了交接地址。'
 const disputeOpen = (s: State) =>
   s.memories.timur?.includes(blamed) && !s.memories.timur.includes(apologized)
-const solutions = [
-  line(
-    'keep',
-    'Мы уже обещали вечер соседям. Давайте выберем другой день.',
-    '守住约定，另约包场日期。',
-    'обещали · другой день',
-    /другой день|обещал|сохран.{0,15}обещ/,
-  ),
-  line(
-    'split',
-    'До шести зал ваш, а вечером здесь встречаются соседи.',
-    '白天包场，晚上留给街坊。',
-    'до шести · вечером',
-    /до шести|дн[её]м|по времени|раздел|по очереди/,
-  ),
-  line(
-    'move',
-    'Предлагаю оплатить соседям соседнюю площадку.',
-    '支付 150 ₽ 为社区活动换场。',
-    'оплатить · площадку',
-    /площадк|перенес|перенос|опла/,
-  ),
-  line(
-    'decline',
-    'Эти условия нам не подходят. Откажемся от заказа.',
-    '结束谈判，承担准备成本。',
-    'условия · отказаться',
-    /не подход|откаж|отказ/,
-  ),
-]
 const shifts = [
   line(
     'cover',
@@ -288,7 +248,7 @@ export function conversation(s: State, p: Person): { greeting: string; lines: Li
       lines.push(carry, driver, ...(s.cargo === 'offered' ? [later] : []))
     }
     if (s.cargo === 'referred')
-      greeting = 'Тимур ждёт во дворе или на складе. Объясните ему, где вход.'
+      greeting = 'Тимур ждёт во дворе. Объясните ему, где вход.'
     if (s.cargo === 'done')
       greeting =
         s.day > (s.cargoDay ?? 1)
@@ -301,21 +261,19 @@ export function conversation(s: State, p: Person): { greeting: string; lines: Li
   }
   if (c && s.job?.career === c) {
     const o = orderFor(s, c)
-    if (s.district === careers[c].district) {
-      greeting = s.job.stage === 0 ? o[0] : o[2]
-      lines.unshift(s.job.stage === 0 ? o[1] : o[3])
-      if (c === 'delivery' && s.job.stage === 1 && !s.memories.timur?.includes(blamed)) {
-        lines.push(
-          line(
-            'blame',
-            'Я ждал у другого входа. Это ты дал неверный адрес!',
-            '把走错入口的责任推给季穆尔。',
-            'другой вход · неверный адрес',
-            /ты дал неверный|ты виноват/,
-          ),
-        )
-      }
-    } else greeting = 'Встретимся на месте. Адрес уже в вашем журнале.'
+    greeting = s.job.stage === 0 ? o[0] : o[2]
+    lines.unshift(s.job.stage === 0 ? o[1] : o[3])
+    if (c === 'delivery' && s.job.stage === 1 && !s.memories.timur?.includes(blamed)) {
+      lines.push(
+        line(
+          'blame',
+          'Я ждал у другого входа. Это ты дал неверный адрес!',
+          '把走错入口的责任推给季穆尔。',
+          'другой вход · неверный адрес',
+          /ты дал неверный|ты виноват/,
+        ),
+      )
+    }
   }
   if (p === 'timur' && disputeOpen(s)) {
     greeting = 'Ты тогда обвинил меня при клиенте. Давай сначала разберёмся, кто перепутал вход.'
@@ -336,42 +294,6 @@ export function conversation(s: State, p: Person): { greeting: string; lines: Li
   if (s.key && c && !s.job && s.lastJob[c] !== s.day && s.day > 1) lines.push(work)
   if (c && s.xp[c] > 0 && !s.gear.includes(c) && s.money >= 650) lines.push(upgrade)
   if (s.key && p === 'sonya' && s.day > 1 && !s.friendDay) lines.push(friend)
-  if (p === 'irina' && s.district === 'center' && !s.lease) {
-    for (const k of Object.keys(careers) as Career[])
-      if (
-        s.xp[k] >= 2 &&
-        (s.contacts[careers[k].person] ?? 0) >= 2 &&
-        s.money >= 600 &&
-        !(k === 'delivery' && disputeOpen(s))
-      ) {
-        const words = {
-          retail: ['кафе', 'каф'],
-          delivery: ['службу доставки', 'достав'],
-          culture: ['студию', 'студи'],
-        }[k]
-        lines.push(
-          line(
-            'lease-' + k,
-            'Я хочу открыть ' + words[0] + '. Обсудим аренду?',
-            '缴纳 600 ₽ 签下' + careers[k].shop + '租约。',
-            'открыть · ' + words[0],
-            new RegExp(words[1]),
-          ),
-        )
-      }
-    if (!lines.length)
-      greeting =
-        'Аванс — шестьсот рублей. Принесите два выполненных заказа по вашей специальности и рекомендацию коллеги.'
-  }
-  if (p === 'irina' && s.district === 'river' && s.lease) {
-    if (!s.ending && s.day > s.opened) {
-      greeting =
-        'Клиент хочет снять весь зал на вечер. Но вы уже пригласили соседей. Что им предложим?'
-      lines.push(...solutions.filter((l) => l.id !== 'move' || s.money >= 150))
-    } else if (s.ending && s.business?.lastDay !== s.day && (s.business?.stock ?? 0) > 0)
-      lines.push(run)
-    else if (!s.ending) greeting = 'Ключи у вас. Завтра обсудим первый большой заказ.'
-  }
   lines.push(listen)
   return { greeting, lines }
 }
@@ -407,7 +329,7 @@ export function resolveLine(s: State, p: Person, id: string): string {
       return 'Договорились. Буду ждать завтра!'
     case 'refer':
       s.cargo = 'referred'
-      note(s, '去院子或仓库找到季穆尔，告诉他正确的送货入口。')
+      note(s, '去院子找到季穆尔，告诉他正确的送货入口。')
       return 'Водителя зовут Тимур. Найдите его, пожалуйста.'
     case 'carry':
     case 'redirect':
@@ -444,17 +366,8 @@ export function resolveLine(s: State, p: Person, id: string): string {
     case 'work':
       if (!c) break
       s.job = { career: c, stage: 0, day: s.day }
-      note(
-        s,
-        '接下' +
-          careers[c].zh +
-          '委托，请前往' +
-          { retail: '中央市场', delivery: '车站与仓储区', culture: '大学区' }[c] +
-          '找' +
-          people[p].zh +
-          '。',
-      )
-      return 'Договорились! Адрес у вас в журнале. Увидимся на месте.'
+      note(s, '接下本地兼职，继续与' + people[p].zh + '商量细节。')
+      return conversation(s, p).greeting
     case 'confirm':
       if (!s.job) break
       s.job.stage = 1
@@ -488,61 +401,6 @@ export function resolveLine(s: State, p: Person, id: string): string {
       collect(s, careers[c].gear)
       note(s, '购置' + careers[c].gear + '，每天订单容量翻倍。')
       return 'Всё готово. Теперь сможете брать двойной заказ!'
-    case 'operate': {
-      const quote = shopQuote(s)
-      if (!quote || !s.business || !quote.units) break
-      s.money += quote.net
-      s.business.stock -= quote.units
-      s.business.lastDay = s.day
-      note(
-        s,
-        '开店结算：完成 ' +
-          quote.units +
-          ' 单，营业收入 ' +
-          quote.gross +
-          ' ₽，工资 ' +
-          quote.wages +
-          ' ₽。',
-      )
-      return 'Всё готово! Сегодня мы обслужили заказов: ' + quote.units + '. Выручка уже в кассе.'
-    }
-  }
-  if (id.startsWith('lease-')) {
-    const k = id.slice(6) as Career
-    s.money -= 600
-    s.lease = k
-    s.opened = s.day
-    s.business = { stock: 4, price: 'regular', team: false, lastDay: 0, partner: careers[k].person }
-    collect(s, '河岸铺面的租约')
-    note(s, '租下河岸空铺，开设' + careers[k].shop + '。')
-    return 'Договор подписан. Завтра увидимся на набережной!'
-  }
-  if (solutions.some((l) => l.id === id)) {
-    const result = (
-      {
-        keep: ['守住社区之约', 280],
-        split: ['分时共享店铺', 620],
-        move: ['另租社区场地', 370],
-        decline: ['包场谈判告吹', -120],
-      } as const
-    )[id as 'keep' | 'split' | 'move' | 'decline']
-    s.ending = result[0]
-    s.money = Math.max(0, s.money + result[1])
-    s.guests = (Object.keys(s.contacts) as Person[])
-      .filter((k) => (s.contacts[k] ?? 0) >= 1 && (id !== 'decline' || k !== 'irina'))
-      .map((k) => people[k].zh)
-    if (id === 'split') s.guests.push('包场客户')
-    collect(s, '开业日的合照')
-    note(
-      s,
-      s.ending +
-        '，经营净收入 ' +
-        result[1] +
-        ' ₽。开门当天到场：' +
-        (s.guests.join('、') || '附近的邻居') +
-        '。',
-    )
-    return 'Запишем наше решение. Поздравляю с открытием!'
   }
   throw Error('未知对话结果')
 }

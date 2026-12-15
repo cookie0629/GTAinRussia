@@ -1,0 +1,13 @@
+actor,body,face,pose
+player,SKM_player_BodyMesh,SKM_player_FaceMesh,RusSpeechPose_2147481609
+lena,SKM_lena_BodyMesh,SKM_lena_FaceMesh,RusSpeechPose_2147481571
+timur,SKM_timur_BodyMesh,SKM_timur_FaceMesh,RusSpeechPose_2147481536
+sonya,SKM_sonya_BodyMesh,SKM_sonya_FaceMesh,RusSpeechPose_2147481503
+nina,SKM_lena_BodyMesh,SKM_lena_FaceMesh,RusSpeechPose_2147481468
+petr,SKM_timur_BodyMesh,SKM_timur_FaceMesh,RusSpeechPose_2147481433
+vera,SKM_sonya_BodyMesh,SKM_sonya_FaceMesh,RusSpeechPose_2147481400
+olga,SKM_lena_BodyMesh,SKM_lena_FaceMesh,RusSpeechPose_2147481365
+maxim,SKM_player_BodyMesh,SKM_player_FaceMesh,RusSpeechPose_2147481330
+motion,Idle,,
+motion,Walk,,
+motion,Run,,

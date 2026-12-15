@@ -5,8 +5,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
 import { DatabaseSync } from 'node:sqlite'
 import { WebSocketServer, WebSocket } from 'ws'
-import { initial, opening, type State, type Level } from '../src/world.ts'
-import { act } from './game.ts'
+import { initial, levels, opening, type State, type Level } from '../src/world.ts'
 import { installedModels } from './local-models.ts'
 import { Cloud, type Voice } from './voice.ts'
 import { respond, translation, nextDay, type Turn } from './russian.ts'
@@ -45,23 +44,8 @@ type Output = {
   cards?: { ru: string; zh: string; cue: string }[]
 }
 const voiceById = (id: Resident) => residents[id].voice
-export function migrate(old: State): State {
-  const s = structuredClone(old)
-  if (
-    ![1, 2].includes(s.version) ||
-    !Number.isInteger(s.revision) ||
-    !Array.isArray(s.journal) ||
-    !Number.isFinite(s.money) ||
-    !Number.isInteger(s.day) ||
-    !s.contacts
-  )
-    throw Error('旧存档格式无效。')
-  s.version = 2
-  cityOf(s)
-  return s
-}
 function publicView(s: State, actor?: Resident) {
-  const state = { ...s, metrics: [], journal: s.journal.slice(-40) }
+  const state = { ...s, journal: s.journal.slice(-40) }
   return {
     state,
     actors: positions(s),
@@ -77,7 +61,8 @@ export function desktop(folder: string, token: string, env: NodeJS.ProcessEnv = 
  CREATE TABLE IF NOT EXISTS receipts(id TEXT PRIMARY KEY, response TEXT);`)
   const read = () =>
     JSON.parse(db.prepare('SELECT body FROM home WHERE slot=1').get()!.body as string) as State
-  const first = migrate(initial())
+  const first = initial()
+  cityOf(first)
   db.prepare('INSERT OR IGNORE INTO home VALUES(1,0,?)').run(JSON.stringify(first))
   const cloud = new Cloud(db, folder, env)
   const casual = new Map<string, Turn[]>()
@@ -144,15 +129,11 @@ export function desktop(folder: string, token: string, env: NodeJS.ProcessEnv = 
         distance(a.point, places.bed) > 3.2
       )
         throw Error('请先放下行李，再到卧室休息。')
-      const original = s.district
-      s.district = 'yard'
-      await act(s, { type: 'rest' })
-      s.district = original
       nextDay(s)
       reply = 'Доброе утро!'
       zh = '早上好！'
     } else if (a.kind === 'level') {
-      if (!['A2', 'B1', 'B2', 'C1'].includes(a.target ?? '')) throw Error('请选择俄语辅助级别。')
+      if (!levels.includes(a.target as Level)) throw Error('请选择俄语辅助级别。')
       c.sceneLevels[spot] = a.target as Level
     } else if (a.kind === 'word') {
       const priorPhrase = s.lastPhrase
@@ -189,23 +170,6 @@ export function desktop(folder: string, token: string, env: NodeJS.ProcessEnv = 
     }
     return { ...receipt, ...publicView(s, actor) }
   }
-  function legacy() {
-    const path = join(folder, 'import.json')
-    if (!existsSync(path) || read().revision !== 0) return null
-    const old = JSON.parse(readFileSync(path, 'utf8'))
-    if (old.version !== 1) throw Error('需要原浏览器版存档。')
-    return migrate(old)
-  }
-  function importOld() {
-    const s = legacy()
-    if (!s) throw Error('只能在全新存档导入。')
-    s.revision = Math.max(1, s.revision)
-    db.prepare('UPDATE home SET revision=?,body=? WHERE slot=1 AND revision=0').run(
-      s.revision,
-      JSON.stringify(s),
-    )
-    return publicView(s)
-  }
   const authorized = (header: string | undefined, origin?: string) =>
     !!token &&
     header === 'Bearer ' + token &&
@@ -228,16 +192,11 @@ export function desktop(folder: string, token: string, env: NodeJS.ProcessEnv = 
         send(200, {
           ...publicView(s),
           usage: cloud.usage(),
-          canImport: s.revision === 0 && existsSync(join(folder, 'import.json')),
         })
         return
       }
       if (req.method === 'GET' && req.url === '/api/health') {
         send(200, await cloud.check())
-        return
-      }
-      if (req.method === 'POST' && req.url === '/api/import') {
-        send(200, importOld())
         return
       }
       if (req.method === 'POST' && req.url === '/api/action') {
@@ -327,7 +286,6 @@ export function desktop(folder: string, token: string, env: NodeJS.ProcessEnv = 
     handle,
     read,
     cloud,
-    importOld,
     close: async () => {
       for (const s of sockets.clients) s.terminate()
       sockets.close()

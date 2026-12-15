@@ -2,7 +2,6 @@ param(
  [ValidateSet('Editor','Shipping')][string]$Mode='Shipping',
  [ValidateRange(18,1800)][int]$Seconds=1800,
  [switch]$Story,
- [switch]$Playtest,
  [string]$Engine='D:\Unreal\UE_5.9'
 )
 $ErrorActionPreference='Stop'
@@ -13,8 +12,7 @@ $env:RUS_AUDIT_DIR=$run
 $env:GAME_DATA_DIR=Join-Path $run 'data'
 $env:CITY_DAILY_USD='0'
 $env:CITY_SYSTEM_VOICE='on'
-$program=Join-Path $root 'Build/Windows/RusLife/Binaries/Win64/RusLife-Win64-Shipping.exe'
-if ($Playtest) { $program=Join-Path $root 'Build/Playtest/Windows/RusLife/Binaries/Win64/RusLife-Win64-Shipping.exe' }
+$program=Join-Path $root 'Build/Playtest/Windows/RusLife/Binaries/Win64/RusLife-Win64-Shipping.exe'
 $options=@("-RusAudit=$Seconds",'-unattended','-nosplash','-NoSteam','-windowed','-ResX=1920','-ResY=1080','-ForceRes','-RenderOffscreen','-NoScreenMessages','-NoSplash',"-abslog=""$run\UE.log""")
 if($Story){$options+='-RusStory'}
 if($Mode -eq 'Editor'){

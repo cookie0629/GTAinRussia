@@ -58,7 +58,7 @@ void ARusGameMode::Http(const FString &Path)
 {
     auto Req = FHttpModule::Get().CreateRequest();
     Req->SetURL(TEXT("http://") + SocketAddress + TEXT("/api/") + Path);
-    Req->SetVerb(Path == TEXT("import") ? TEXT("POST") : TEXT("GET"));
+    Req->SetVerb(TEXT("GET"));
     Req->SetHeader(TEXT("Authorization"), TEXT("Bearer ") + Token);
     Req->SetTimeout(14.f);
     Req->OnProcessRequestComplete().BindWeakLambda(
@@ -101,13 +101,12 @@ void ARusGameMode::Http(const FString &Path)
                 return;
             }
             FirstSync = true;
-            AllowImport = false;
             ConsumeState(O);
             if (!State)
                 return;
             Status = TEXT("从地铁口出发  ·  F 重听留言  ·  M 地图");
             MessageUntil = Elapsed + 4;
-            if (!AllowImport && State->GetIntegerField(TEXT("revision")) == 0)
+            if (State->GetIntegerField(TEXT("revision")) == 0)
                 Send(TEXT("letter"));
         });
     Req->ProcessRequest();
@@ -188,10 +187,6 @@ void ARusGameMode::ConsumeState(TSharedPtr<FJsonObject> O)
         else
             PC->SetViewTargetWithBlend(Walker,.41f,VTBlend_EaseInOut,2.f);
     }
-    if (State->GetIntegerField(TEXT("revision")) > 0)
-        AllowImport = false;
-    if (O->HasField(TEXT("canImport")))
-        AllowImport = O->GetBoolField(TEXT("canImport"));
     const bool Open = City->GetBoolField(TEXT("homeOpen"));
     Door->SetVisibility(!Open);
     Door->SetCollisionEnabled(Open ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);

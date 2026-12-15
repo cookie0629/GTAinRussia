@@ -145,7 +145,7 @@ class ARusGameMode : public AGameModeBase
     int32 CaptureCount = 0;
     FString CurrentKind, CurrentTarget, Heard, Costs;
     float MessageUntil = 0, CloseAfter = 0, NextTry = 0;
-    bool Joining = false, AllowImport = false, Writing = false, Leaving = false, Quitting = false;
+    bool Joining = false, Writing = false, Leaving = false, Quitting = false;
     int32 PhonePage = 0;
     FCriticalSection CaptureLock;
     TArray<int16> Recording;

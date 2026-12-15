@@ -12,8 +12,8 @@ import {
   type Resident,
   type Item,
 } from './block.ts'
-import { type State, assist, clock } from '../src/world.ts'
-import type { Line } from '../src/dialogue.ts'
+import { type State, clock } from '../src/world.ts'
+import { note, type Line } from '../src/dialogue.ts'
 import type { Cloud } from './voice.ts'
 import { neighbourhood } from './neighbourhood.ts'
 
@@ -54,6 +54,11 @@ function local(s: State, p: Resident, t: string, lines: Line[], recent: Turn[]):
       '再确认一下，您指的是哪个选项？',
       'concerned',
     )
+  // A delivery card can ask for an entrance just like a general directions question.
+  const exact = lines.find(
+    (l) => !['route', 'resident', 'interest'].includes(l.id) && l.ru.toLowerCase() === t,
+  )
+  if (exact) return answer('', '', 'nod', exact.id)
   if (/повтор|ещ[её] раз|не расслышал|помедленнее/.test(t))
     return answer(recent.at(-1)?.reply ?? talk(s, p).greeting, '重听上一句')
   if (merchandise(p).length && /^(да[,! ]*|беру|давайте|да, беру|хорошо)[. !]*$/u.test(t)) {
@@ -119,10 +124,6 @@ function local(s: State, p: Resident, t: string, lines: Line[], recent: Turn[]):
       return answer('Вы только что сказали: «' + recent.at(-1)!.me + '».', '你刚才这样跟我说。')
     return answer('Кажется, мы ещё не знакомы. Напомните?', '我们好像还不认识。提醒我一下？')
   }
-  const exact = lines.find(
-    (l) => !['route', 'resident', 'interest'].includes(l.id) && l.ru.toLowerCase() === t,
-  )
-  if (exact) return answer('', '', 'nod', exact.id)
   if (no.test(t) && !(/не могу.{0,25}завтра/.test(t) && lines.some((l) => l.id === 'promise'))) {
     return answer(
       'Хорошо, не настаиваю.',
@@ -240,7 +241,7 @@ export async function respond(
     !/пакет молок/.test(t) &&
     neighbourhood[p].find(([match]) => match.test(t))
   const base = topic ? answer(topic[1], topic[2]) : local(s, p, t, lines, recent)
-  const level = c.sceneLevels[zone(c.position)] ?? assist(s)
+  const level = c.sceneLevels[zone(c.position)] ?? 'A2'
   const context = {
     character: residents[p],
     time: clock(s.minute),
@@ -353,6 +354,23 @@ export async function respond(
   return output
 }
 export function nextDay(s: State) {
+  s.day++
+  s.minute = 8 * 60 + 20
+  s.money = Math.max(0, s.money - 90)
+  note(s, '清晨醒来，结算当日生活费（最多 90 ₽）。')
+  if (s.shift === 'reschedule' && (s.shiftDay ?? s.promised) === s.day - 1) {
+    s.shift = 'fulfilled'
+    s.money += 260
+    note(s, '履行改班约定，早班结算 260 ₽。')
+  }
+  if (s.cargo === 'none')
+    note(
+      s,
+      s.day % 2 === 0
+        ? '早班司机收走了门口的货，下一批明天抵达。'
+        : '新一批货到了，可以再问问列娜是否需要帮忙。',
+    )
+  if (s.cargo === 'promise' && s.promised < s.day) note(s, '列娜还在等你来搬昨天的货。')
   const c = cityOf(s)
   if (c.photo === 'none' && c.bonds.sonya?.facts.some((f) => photos.test(f) && !no.test(f))) {
     c.photo = 'invited'
