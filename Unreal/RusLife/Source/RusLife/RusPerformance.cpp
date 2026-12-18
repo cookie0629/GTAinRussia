@@ -10,22 +10,26 @@
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 
-// Keep the locomotion clip and apply only the arm chain needed by a prop or gesture.
+// Layer hand and foot targets onto the locomotion clip during entry and driving.
 struct FRusBodyProxy : FAnimSingleNodeInstanceProxy
 {
     using FAnimSingleNodeInstanceProxy::FAnimSingleNodeInstanceProxy;
     FVector Goals[2];
     float Blend[2]={};
     int32 Wrists[2]={INDEX_NONE,INDEX_NONE};
+    int32 Feet[2]={INDEX_NONE,INDEX_NONE};
+    float Seated = 0;
     virtual void PreUpdate(UAnimInstance* Instance, float Dt) override
     {
         FAnimSingleNodeInstanceProxy::PreUpdate(Instance, Dt);
         auto* Body=CastChecked<URusBodyPose>(Instance);
+        Seated=Body->SeatWeight;
         for(int Side=0;Side<2;Side++)
         {
             Goals[Side]=Body->Hands[Side];
             Blend[Side]=Body->Reach[Side];
             Wrists[Side]=Body->GetSkelMeshComponent()->GetBoneIndex(Side ? TEXT("hand_r") : TEXT("hand_l"));
+            if(Seated)Feet[Side]=Body->GetSkelMeshComponent()->GetBoneIndex(Side ? TEXT("foot_r") : TEXT("foot_l"));
         }
     }
     virtual bool Evaluate(FPoseContext& Output) override
@@ -33,6 +37,28 @@ struct FRusBodyProxy : FAnimSingleNodeInstanceProxy
         if(!FAnimSingleNodeInstanceProxy::Evaluate(Output))return false;
         auto& Pose=Output.Pose;
         const auto& Bones=Pose.GetBoneContainer();
+        if(Seated)
+        {
+            for(int Side=0; Side<2; ++Side)
+            {
+                if(Feet[Side]==INDEX_NONE)continue;
+                const auto Foot=Bones.MakeCompactPoseIndex(FMeshPoseBoneIndex(Feet[Side]));
+                if(!Foot.IsValid())continue;
+                const auto Knee=Bones.GetParentBoneIndex(Foot);
+                if(!Knee.IsValid())continue;
+                const auto Hip=Bones.GetParentBoneIndex(Knee);
+                if(!Hip.IsValid())continue;
+                FTransform Base=FTransform::Identity;
+                for(auto I=Bones.GetParentBoneIndex(Hip); I.IsValid(); I=Bones.GetParentBoneIndex(I))
+                    Base=Base*Pose[I];
+                FTransform A=Pose[Hip]*Base, B=Pose[Knee]*A, C=Pose[Foot]*B;
+                const double X=Side ? -14 : 14;
+                const FVector Target=FMath::Lerp(C.GetTranslation(),FVector(X,64,57),double(Seated));
+                AnimationCore::SolveTwoBoneIK(A,B,C,FVector(X,70,116),Target,false,1.,1.);
+                Pose[Hip].SetRotation(A.GetRelativeTransform(Base).GetRotation().GetNormalized());
+                Pose[Knee].SetRotation(B.GetRelativeTransform(A).GetRotation().GetNormalized());
+            }
+        }
         for(int Side=0;Side<2;Side++)
         {
             if(Blend[Side]<.001f || Wrists[Side]==INDEX_NONE)continue;
@@ -56,57 +82,6 @@ struct FRusBodyProxy : FAnimSingleNodeInstanceProxy
 };
 FAnimInstanceProxy* URusBodyPose::CreateAnimInstanceProxy(){return new FRusBodyProxy(this);}
 void URusBodyPose::DestroyAnimInstanceProxy(FAnimInstanceProxy* Proxy){delete static_cast<FRusBodyProxy*>(Proxy);}
-
-// Copy the body chain on the game thread, then add speech curves before the
-// MetaHuman post-process RigLogic pass. Evaluation never dereferences an actor.
-struct FRusFaceProxy : public FAnimInstanceProxy
-{
-    explicit FRusFaceProxy(UAnimInstance* Instance) : FAnimInstanceProxy(Instance) {}
-    float Jaw=0, Funnel=0, Blink=0, Smile=0, Eye=0;
-    TArray<TPair<int32,FTransform>> Spine;
-    virtual void PreUpdate(UAnimInstance* Instance, float Seconds) override
-    {
-        FAnimInstanceProxy::PreUpdate(Instance,Seconds);
-        auto* Source=CastChecked<URusSpeechPose>(Instance);
-        Jaw=Source->Jaw;Funnel=Source->Funnel;Blink=Source->Blink;Smile=Source->Smile;Eye=Source->Eye;
-        Spine.Reset();
-        USkeletalMeshComponent* Body=Source->Body.Get();
-        auto* Face=Source->GetSkelMeshComponent();
-        if(!Body||!Face)return;
-        auto Bones=Body->GetBoneSpaceTransformsView();
-        static const FName Names[]={TEXT("root"),TEXT("pelvis"),TEXT("spine_01"),TEXT("spine_02"),TEXT("spine_03"),
-          TEXT("spine_04"),TEXT("spine_05"),TEXT("neck_01"),TEXT("neck_02"),TEXT("head")};
-        for(auto Bone:Names){
-            int32 Index=Body->GetBoneIndex(Bone),OutputIndex=Face->GetBoneIndex(Bone);
-            if(Bones.IsValidIndex(Index)&&OutputIndex>=0)Spine.Emplace(OutputIndex,Bones[Index]);
-        }
-    }
-    virtual bool Evaluate(FPoseContext& Output) override
-    {
-        Output.ResetToRefPose();
-        for(const auto& Item:Spine){
-            auto Index=Output.Pose.GetBoneContainer().MakeCompactPoseIndex(FMeshPoseBoneIndex(Item.Key));
-            if(Index.IsValid())Output.Pose[Index]=Item.Value;
-        }
-        auto Curve=[&Output](FName Name,float Value){Output.Curve.Set(Name,Value);};
-        Curve(TEXT("CTRL_expressions_jawOpen"),Jaw*.57f);
-        Curve(TEXT("CTRL_expressions_mouthFunnelDL"),Funnel);
-        Curve(TEXT("CTRL_expressions_mouthFunnelDR"),Funnel);
-        Curve(TEXT("CTRL_expressions_mouthFunnelUL"),Funnel);
-        Curve(TEXT("CTRL_expressions_mouthFunnelUR"),Funnel);
-        Curve(TEXT("CTRL_expressions_eyeBlinkL"),Blink);
-        Curve(TEXT("CTRL_expressions_eyeBlinkR"),Blink);
-        Curve(TEXT("CTRL_expressions_mouthCornerPullL"),Smile);
-        Curve(TEXT("CTRL_expressions_mouthCornerPullR"),Smile);
-        Curve(TEXT("CTRL_expressions_eyeLookLeftL"),FMath::Max(0.f,Eye));
-        Curve(TEXT("CTRL_expressions_eyeLookLeftR"),FMath::Max(0.f,Eye));
-        Curve(TEXT("CTRL_expressions_eyeLookRightL"),FMath::Max(0.f,-Eye));
-        Curve(TEXT("CTRL_expressions_eyeLookRightR"),FMath::Max(0.f,-Eye));
-        return true;
-    }
-};
-FAnimInstanceProxy* URusSpeechPose::CreateAnimInstanceProxy(){return new FRusFaceProxy(this);}
-void URusSpeechPose::DestroyAnimInstanceProxy(FAnimInstanceProxy* Proxy){delete static_cast<FRusFaceProxy*>(Proxy);}
 
 bool URusMotionLibrary::MakeBodyMotion(const FString& Clip,const FString& Name,USkeletalMesh* Target)
 {

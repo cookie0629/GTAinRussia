@@ -1,26 +1,29 @@
-#include "RusGameMode.h"
-#include "StreetPlan.h"
+#include "Akadem/AkademGameMode.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "ProceduralMeshComponent.h"
 
 namespace
 {
 // Each profile is swept around the joints of the finished pose. All coordinates
-// are in the actor's local centimetres, including when the actor is scaled.
+// are in skeletal component space, matching the mesh attachment below.
 struct FCloth
 {
-    static constexpr int32 Steps = 16;
+    static constexpr int32 Steps = 24;
     TArray<FVector> Vertices, Normals;
     TArray<int32> Indices;
-    void Ring(FVector Center, FVector Front, FVector Right, double Length, double Width, bool First = false)
+    void Ring(FVector Center, FVector Front, FVector Right, double Length, double Width, bool First = false,
+              double Slope = 0, bool ToeBox = false)
     {
         const int32 Start = Vertices.Num();
         for (int32 N = 0; N < Steps; ++N)
         {
             double Angle = N * (2 * UE_DOUBLE_PI / Steps);
             FVector A = Front * FMath::Cos(Angle), B = Right * FMath::Sin(Angle);
-            Vertices.Add(Center + A * Length + B * Width);
-            Normals.Add((A * Width + B * Length).GetSafeNormal());
+            // Round the front corners of a shoe without widening the heel.
+            const double Flare = ToeBox ? FMath::Max(0.,FMath::Cos(Angle)) : 0.;
+            Vertices.Add(Center + A * Length + B * (Width * (1. + .65*Flare*Flare)));
+            Normals.Add(((A * Width + B * Length).GetSafeNormal() + (Front^Right)*Slope).GetSafeNormal());
             if (!First)
             {
                 int32 I = Start + N, J = Start + (N + 1) % Steps;
@@ -30,37 +33,111 @@ struct FCloth
     }
     void Submit(UProceduralMeshComponent* Mesh, int32 Section)
     {
-        if (Mesh->GetNumSections() <= Section)
+        if (Mesh->GetNumSections() <= Section || Mesh->GetProcMeshSection(Section)->ProcVertexBuffer.IsEmpty())
             Mesh->CreateMeshSection(Section, Vertices, Indices, Normals, {}, {}, {}, false);
         else
             Mesh->UpdateMeshSection(Section, Vertices, Normals, {}, {}, {});
     }
 };
 
-void PoseClothes(UProceduralMeshComponent* Mesh, USkeletalMeshComponent* Body, bool Slim, bool Backpack)
+// The chest follows the shoulders while the hem follows the pelvis. Keeping
+// the two frames independent lets the shirt twist as the arm swings forward.
+void PoseAkademShirt(UProceduralMeshComponent* Mesh, USkeletalMeshComponent* Body, FVector Waist)
+{
+    const auto Joint = [Body](FName Bone) { return Body->GetSocketTransform(Bone,RTS_Component).GetLocation(); };
+    const FVector L = Joint(TEXT("upperarm_l")), R = Joint(TEXT("upperarm_r"));
+    const FVector Shoulders = (L+R)*.5;
+    const FVector Up = (Shoulders-Waist).GetSafeNormal();
+    const FVector Front = ((R-L)^Up).GetSafeNormal(), Right = Up^Front;
+    const FVector HipSide = (Joint(TEXT("thigh_r"))-Joint(TEXT("thigh_l"))).GetSafeNormal();
+    const FVector Neck = Joint(TEXT("neck_01"));
+    const FVector Collar = Shoulders + Up*7.0 + Front*FVector::DotProduct(Neck-Shoulders,Front);
+    FCloth Shirt, Seams, Arms;
+    const FVector CollarFront = (Front-Up*.21).GetSafeNormal();
+    Seams.Ring(Collar+Up*.7,CollarFront,Right,5.1,5.2,true);
+    Seams.Ring(Collar+Up*.75,CollarFront,Right,7.4,7.5);
+    Seams.Ring(Collar-Up*.65,CollarFront,Right,8.3,8.5);
+    Shirt.Ring(Collar,CollarFront,Right,6.8,7.1,true);
+    Shirt.Ring(Collar-Up*.85,CollarFront,Right,8.6,9.2);
+    Shirt.Ring(Shoulders+Up*5.1,Front,Right,9.9,17.65,false,1.5);
+    Shirt.Ring(Shoulders+Up*2.8,Front,Right,11.2,21.6,false,.7);
+    Shirt.Ring(Shoulders-Up*1.7,Front,Right,12.35,22.4,false,.15);
+    auto Chest = [&](double Height,double Depth,double Width,double Offset)
+    {
+        const FVector Across = FMath::Lerp(HipSide,Right,Height).GetSafeNormal();
+        const FVector Out = (Across^Up).GetSafeNormal();
+        Shirt.Ring(FMath::Lerp(Waist,Shoulders,Height)+Out*Offset,Out,Up^Out,Depth,Width);
+    };
+    // The fitted shirt rounds the upper chest, then tapers into the waist.
+    Chest(.89,13.2,21.45,.65);
+    Chest(.82,13.95,20.85,1.3);
+    Chest(.75,13.85,20.05,1.5);
+    Chest(.69,13.05,19.15,1.1);
+    Chest(.60,12.15,17.95,.75);
+    Chest(.49,11.45,16.35,.50);
+    Chest(.41,11.1,15.70,.45);
+    Chest(.34,11.4,16.0,.45);
+    Chest(.31,11.85,16.5,.45);
+    Chest(.25,12.35,17.3,.35);
+    Chest(.21,12.0,17.4,.45);
+    Chest(.15,12.85,18.0,.2);
+    Chest(.09,13.35,18.45,.1);
+    Chest(.03,13.75,18.7,.1);
+    Chest(.02,13.4,18.5,.1);
+
+    for (int32 Side : {-1,1})
+    {
+        const FVector Shoulder = Side < 0 ? L : R;
+        const FVector Elbow = Joint(Side < 0 ? TEXT("lowerarm_l") : TEXT("lowerarm_r"));
+        const FVector Arm = (Shoulder-Elbow).GetSafeNormal();
+        const FVector Out = (Right^Arm).GetSafeNormal(UE_SMALL_NUMBER,Front);
+        const FVector Across = Arm^Out;
+        // The sleeve grows out of the shoulder yoke. The first ring is a
+        // closed pole, so an overhead view cannot see through the sleeve.
+        const FVector Cap = Shoulder-Right*(Side*3.9);
+        Shirt.Ring(Cap+Up*4.9,Front,Right,0,0,true,100.);
+        Shirt.Ring(Cap+Up*4.5,Front,Right,4.3,4.2,false,2.4);
+        Shirt.Ring(Cap+Up*3.5+Right*(Side*1.0),Front,Right,6.1,5.8,false,1.4);
+        Shirt.Ring(Cap+Up*1.8+Right*(Side*2.1),Front,Right,6.9,6.45,false,.65);
+        Shirt.Ring(Shoulder-Right*(Side*.7)-Arm*.4,Out,Across,7.35,6.95,false,.3);
+        Shirt.Ring(FMath::Lerp(Shoulder,Elbow,.22),Out,Across,7.3,6.95);
+        Shirt.Ring(FMath::Lerp(Shoulder,Elbow,.38),Out,Across,7.05,6.75);
+        const FVector End = FMath::Lerp(Shoulder,Elbow,.455);
+        Shirt.Ring(End,Out,Across,6.9,6.65);
+        Seams.Ring(End+Arm*.85,Out,Across,7.05,6.8,true);
+        Seams.Ring(End-Arm*.55,Out,Across,7.05,6.8);
+        Seams.Ring(End-Arm*.62,Out,Across,4.75,4.55);
+        // Connect the cropped MetaHuman arm mesh to the inside of the cuff.
+        Arms.Ring(End+Arm*2,Out,Across,5.1,4.9,true);
+        Arms.Ring(End-Arm,Out,Across,5.45,5.1);
+        Arms.Ring(FMath::Lerp(Shoulder,Elbow,.56)+Out*.30,Out,Across,5.60,5.18);
+        Arms.Ring(FMath::Lerp(Shoulder,Elbow,.64)+Out*.44,Out,Across,5.45,5.02);
+        Arms.Ring(FMath::Lerp(Shoulder,Elbow,.73)+Out*.30,Out,Across,5.0,4.65);
+        Arms.Ring(FMath::Lerp(Shoulder,Elbow,.85)+Out*.04,Out,Across,4.42,4.19);
+        Arms.Ring(Elbow+Arm*2,Out,Across,4.1,4.0);
+    }
+    Shirt.Submit(Mesh,1);
+    Seams.Submit(Mesh,4);
+    Arms.Submit(Mesh,5);
+}
+
+void PoseClothes(UProceduralMeshComponent* Mesh, USkeletalMeshComponent* Body)
 {
     const auto Joint = [Body](FName Name) {
-        return Body->GetSocketTransform(Name, RTS_Actor).GetLocation();
+        return Body->GetSocketTransform(Name, RTS_Component).GetLocation();
     };
-    const FVector Up(0,0,1), Forward(0,1,0), Side(-1,0,0);
-    FCloth Jeans, Jacket, Boots, Sole, Bag, Trim;
-    const double Fit = Slim ? .94 : 1.03;
+    const FVector Up(0,0,1), Side(-1,0,0);
+    FCloth Jeans, Boots, Sole;
     const FVector Waist=(Joint(TEXT("thigh_l"))+Joint(TEXT("thigh_r")))*.5;
-    if(Slim)
-    {
-        // The long overshirt sits outside the original garment at the hips.
-        Jacket.Ring(Waist+Up*17,Forward,Side,9.7,14.1,true);
-        Jacket.Ring(Waist+Up*9,Forward,Side,14.9,21.4);
-        Jacket.Ring(Waist+Up*2,Forward,Side,16.9,23.5);
-        Jacket.Ring(Waist-Up*10,Forward,Side,18.4,26.1);
-        Jacket.Ring(Waist-Up*21,Forward,Side,20.6,29);
-        Jacket.Ring(Waist-Up*23,Forward,Side,20.8,29.4);
-    }
-    Jeans.Ring(Waist+Up*11,Forward,Side,11.2*Fit,17.8*Fit,true);
-    Jeans.Ring(Waist+Up*4,Forward,Side,13.6*Fit,20.6*Fit);
-    Jeans.Ring(Waist-Up*2,Forward,Side,14.6*Fit,21.2*Fit);
-    Jeans.Ring(Waist-Up*7,Forward,Side,12.9*Fit,20.2*Fit);
-    Jeans.Ring(Waist-Up*8,Forward,Side,4,12);
+    const FVector Hips = Joint(TEXT("thigh_r"))-Joint(TEXT("thigh_l"));
+    const FVector Facing = (Hips^Up).GetSafeNormal();
+    const FVector HipSide = Up^Facing;
+    Jeans.Ring(Waist+Up*7,Facing,HipSide,9.2,14.8,true);
+    Jeans.Ring(Waist+Up*3,Facing,HipSide,11.5,16.1);
+    Jeans.Ring(Waist-Up*1,Facing,HipSide,12.4,18.0);
+    Jeans.Ring(Waist-Up*6,Facing,HipSide,12.8,19.85);
+    Jeans.Ring(Waist-Up*9,Facing,HipSide,10.75,18.3);
+    Jeans.Ring(Waist-Up*11,Facing,HipSide,3.5,10);
     for (int Dir : {-1,1})
     {
         const FVector Hip = Joint(Dir < 0 ? TEXT("thigh_l") : TEXT("thigh_r"));
@@ -70,102 +147,74 @@ void PoseClothes(UProceduralMeshComponent* Mesh, USkeletalMeshComponent* Body, b
         const FVector Thigh = (Hip-Knee).GetSafeNormal(), Leg = (Knee-Foot).GetSafeNormal();
         const FVector X = (Side ^ Thigh).GetSafeNormal(), Y = (Side ^ Leg).GetSafeNormal();
         const FVector Bend = (X+Y).GetSafeNormal();
-        Jeans.Ring(Hip+Up*4,X,Side,11.7*Fit,11.1*Fit,true);
-        Jeans.Ring(FMath::Lerp(Hip,Knee,.14),X,Side,12.3*Fit,11.8*Fit);
-        Jeans.Ring(FMath::Lerp(Hip,Knee,.33),X,Side,11.5*Fit,10.7*Fit);
-        Jeans.Ring(FMath::Lerp(Hip,Knee,.56),X,Side,10.1*Fit,9.1*Fit);
-        Jeans.Ring(Knee+Thigh*6,X,Side,8.4*Fit,7.6*Fit);
-        Jeans.Ring(Knee+Bend*.8,Bend,Side,8.3*Fit,7.5*Fit);
-        Jeans.Ring(Knee-Leg*4,Y,Side,7.8*Fit,7.1*Fit);
-        Jeans.Ring(Knee-Leg*13-Y*1.4,Y,Side,8.4*Fit,7.6*Fit);
-        Jeans.Ring(Foot+Leg*9,Y,Side,6.7*Fit,6.3*Fit);
-        Jeans.Ring(Foot+Leg*6+Y*.6,Y,Side,7.3*Fit,6.7*Fit);
-        Jeans.Ring(Foot+Leg*3,Y,Side,6.1*Fit,6.2*Fit);
-        Jeans.Ring(Foot+Leg,Y,Side,6.4*Fit,6.3*Fit);
         const FVector ShoeFront = ((Toes-Foot)+Leg*5).GetSafeNormal();
         const FVector Across = (Leg ^ ShoeFront).GetSafeNormal();
         const FVector Normal = ShoeFront ^ Across;
-        const FVector Center = Foot + ShoeFront*7.4;
-        Boots.Ring(Foot+Normal*8,ShoeFront,Across,5.6,5.5,true);
-        Boots.Ring(Foot+Normal*3,ShoeFront,Across,6.4,6);
-        Boots.Ring(Center-ShoeFront*2-Normal,ShoeFront,Across,12.8*Fit,6.7*Fit);
-        Boots.Ring(Center-Normal*3.6,ShoeFront,Across,16.1*Fit,7.2*Fit);
-        Boots.Ring(Center-Normal*7.4,ShoeFront,Across,16.3*Fit,7.1*Fit);
-        Sole.Ring(Center-Normal*6.6,ShoeFront,Across,16.5*Fit,7.4*Fit,true);
-        Sole.Ring(Center-Normal*8.9,ShoeFront,Across,16.3*Fit,7.3*Fit);
-        Sole.Ring(Center-Normal*9,ShoeFront,Across,.01,.01);
-
-        const FVector Shoulder = Joint(Dir < 0 ? TEXT("upperarm_l") : TEXT("upperarm_r"));
-        const FVector Elbow = Joint(Dir < 0 ? TEXT("lowerarm_l") : TEXT("lowerarm_r"));
-        const FVector Wrist = Joint(Dir < 0 ? TEXT("hand_l") : TEXT("hand_r"));
-        const FVector Arm = (Shoulder-Elbow).GetSafeNormal(), Cuff = (Elbow-Wrist).GetSafeNormal();
-        const FVector Sleeve = (Side ^ Arm).GetSafeNormal(), WristFront = (Side ^ Cuff).GetSafeNormal();
-        // The arm can extend sideways during IK. Use a cross-section normal to
-        // each bone so the sleeve keeps its thickness while carrying luggage.
-        const FVector UpperSide = Arm ^ Sleeve, LowerSide = Cuff ^ WristFront;
-        Jacket.Ring(FMath::Lerp(Shoulder,Elbow,.08),Sleeve,UpperSide,3,3,true);
-        Jacket.Ring(FMath::Lerp(Shoulder,Elbow,.19),Sleeve,UpperSide,7.7*Fit,7.65*Fit);
-        Jacket.Ring(FMath::Lerp(Shoulder,Elbow,.34),Sleeve,UpperSide,8.15*Fit,8.3*Fit);
-        Jacket.Ring(FMath::Lerp(Shoulder,Elbow,.50),Sleeve,UpperSide,7.8*Fit,7.84*Fit);
-        Jacket.Ring(FMath::Lerp(Shoulder,Elbow,.72),Sleeve,UpperSide,7.27*Fit,7.3*Fit);
-        Jacket.Ring(Elbow,(Sleeve+WristFront).GetSafeNormal(),(UpperSide+LowerSide).GetSafeNormal(),7.1*Fit,6.95*Fit);
-        Jacket.Ring(Elbow-Cuff*6,WristFront,LowerSide,6.7*Fit,6.2*Fit);
-        Jacket.Ring(Wrist+Cuff*7,WristFront,LowerSide,5.2*Fit,4.9*Fit);
-        Jacket.Ring(Wrist+Cuff*5,WristFront,LowerSide,5.5*Fit,5.2*Fit);
-        Jacket.Ring(Wrist+Cuff*4,WristFront,LowerSide,4.3*Fit,4.3*Fit);
-        Jacket.Ring(Wrist+Cuff,WristFront,LowerSide,4.2*Fit,4.1*Fit);
+        // Keep the leg perpendicular to its bone as the driver sits.
+        // Join the two axes at a bisecting cross section at the knee.
+        const FVector Upper = Thigh^X, Lower = Leg^Y;
+        Jeans.Ring(Hip+Thigh*2,X,Upper,5.5,5.6,true);
+        Jeans.Ring(FMath::Lerp(Hip,Knee,.14),X,Upper,11.5,10.35);
+        Jeans.Ring(FMath::Lerp(Hip,Knee,.32)+X*.7,X,Upper,10.8,9.8);
+        Jeans.Ring(FMath::Lerp(Hip,Knee,.54)+X*.8,X,Upper,9.45,8.85);
+        Jeans.Ring(FMath::Lerp(Hip,Knee,.74)+X*.6,X,Upper,8.55,7.95);
+        Jeans.Ring(Knee+Thigh*6,X,Upper,7.8,7.2);
+        Jeans.Ring(Knee+Bend*.65,Bend,(Upper+Lower).GetSafeNormal(),7.65,6.95);
+        Jeans.Ring(Knee-Leg*6-Y*.7,Y,Lower,7.45,6.8);
+        Jeans.Ring(Knee-Leg*13-Y*1.2,Y,Lower,7.75,7.05);
+        Jeans.Ring(Knee-Leg*20-Y*1.05,Y,Lower,7.55,6.9);
+        Jeans.Ring(Foot+Leg*11,Y,Lower,6.5,6.05);
+        Jeans.Ring(Foot+Leg*6+Y*.45,Y,Lower,6.7,6.3);
+        Jeans.Ring(Foot+Leg*3,Y,Lower,6.2,6.0);
+        Jeans.Ring(Foot+Leg,Y,Lower,6.5,6.15);
+        const FVector Midsole = Foot + ShoeFront*7.7;
+        Boots.Ring(Foot+Normal*8,ShoeFront,Across,5.2,5.15,true);
+        Boots.Ring(Foot+Normal*3,ShoeFront,Across,5.9,5.6);
+        Boots.Ring(Midsole-ShoeFront*2-Normal,ShoeFront,Across,13.0,6.35,false,.35,true);
+        Boots.Ring(Midsole-Normal*3.6,ShoeFront,Across,15.2,6.45,false,.18,true);
+        Boots.Ring(Midsole-Normal*7.4,ShoeFront,Across,15.35,6.4,false,0,true);
+        Sole.Ring(Midsole-Normal*6.6,ShoeFront,Across,15.65,6.75,true,0,true);
+        Sole.Ring(Midsole-Normal*8.9,ShoeFront,Across,15.45,6.65,false,0,true);
+        Sole.Ring(Midsole-Normal*9,ShoeFront,Across,.01,.01);
     }
     Jeans.Submit(Mesh,0);
-    Jacket.Submit(Mesh,1);
+    PoseAkademShirt(Mesh,Body,Waist);
     Boots.Submit(Mesh,2);
     Sole.Submit(Mesh,3);
-    if (Backpack)
-    {
-        const FVector P = Joint(TEXT("spine_04")) - Forward*17 - Up*4;
-        Bag.Ring(P+Up*21,Forward,Side,1,3,true);
-        Bag.Ring(P+Up*19,Forward,Side,7,13);
-        Bag.Ring(P+Up*14,Forward,Side,9,16);
-        Bag.Ring(P-Up*13,Forward,Side,11,17);
-        Bag.Ring(P-Up*21,Forward,Side,10,16);
-        Bag.Ring(P-Up*23,Forward,Side,3,10);
-        const FVector Pocket=P-Forward*10-Up*9;
-        Trim.Ring(Pocket+Up*10,Forward,Side,1,10,true);
-        Trim.Ring(Pocket+Up*8,Forward,Side,3.1,12);
-        Trim.Ring(Pocket-Up*8,Forward,Side,4,12.6);
-        Trim.Ring(Pocket-Up*10,Forward,Side,1,11);
-        Bag.Ring(Pocket+Up*6,Forward,Side,3.64,12.4,true);
-        Bag.Ring(Pocket+Up*4.6,Forward,Side,3.67,12.4);
-        for(int Sign : {-1,1})
-        {
-            const FVector Edge=P+Side*12*Sign;
-            Trim.Ring(Edge+Up*25+Forward*12,Forward,Side,8,2.6,true);
-            Trim.Ring(Edge+Up*20+Forward*13,Forward,Side,11,2.8);
-            Trim.Ring(Edge+Up*10+Forward*15,Forward,Side,14,2.7);
-            Trim.Ring(Edge-Up*14+Forward*13,Forward,Side,12,2.6);
-        }
-        Bag.Submit(Mesh,4);
-        Trim.Submit(Mesh,5);
-    }
 }
 }
 
-void ARusGameMode::Dress(int32 Index)
+void AAkademCharacter::DressAkadem(USkeletalMeshComponent* Torso)
 {
-    auto* Body=Bodies[Index].Get();
-    auto* Outfit=NewObject<UProceduralMeshComponent>(Actors[Index].Get());
-    Outfit->SetupAttachment(Actors[Index]->GetRootComponent());
+    auto* Fabric = LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/RusLife/Street/M_Fabric.M_Fabric"));
+    if (!Fabric) return;
+    // Keep hidden joints in the animation pose for the trousers and seated
+    // IK, but omit the underlying skin when the skeletal mesh is rendered.
+    Torso->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+    Torso->HideBoneByName(TEXT("thigh_l"),PBO_None);
+    Torso->HideBoneByName(TEXT("thigh_r"),PBO_None);
+    auto* Outfit = NewObject<UProceduralMeshComponent>(this);
+    Outfit->SetupAttachment(Torso);
     Outfit->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Outfit->SetCanEverAffectNavigation(false);
     Outfit->RegisterComponent();
-    Outfit->SetMaterial(0,Material(0x2a3443));
-    Outfit->SetMaterial(1,Material(RusStreet::Cast[Index].coat));
-    Outfit->SetMaterial(2,Material(Index%2 ? 0x49382b : 0x222329));
-    Outfit->SetMaterial(3,Material(0x716b63));
-    Outfit->SetMaterial(4,Material(Index ? 0xc18a2f : 0x1c292b));
-    Outfit->SetMaterial(5,Material(Index ? 0x715537 : 0x354344));
-    Body->RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateWeakLambda(
-        Outfit,[Body,Outfit,Index]() {
-            if (IsValid(Body) && !Body->GetOwner()->IsHidden())
-                PoseClothes(Outfit,Body,RusStreet::Cast[Index].female,Index==0 || Index==2);
+
+    const FColor Palette[] = { FColor(40,44,52), FColor(24,25,29), FColor(28,29,33),
+                               FColor(84,84,87), FColor(36,37,40), FColor(224,169,144) };
+    int32 MaterialIndex = 0;
+    for (const FColor& Shade : Palette)
+    {
+        auto* Dye = UMaterialInstanceDynamic::Create(Fabric,Outfit);
+        Dye->SetVectorParameterValue(TEXT("Color"),FLinearColor::FromSRGBColor(Shade));
+        Outfit->SetMaterial(MaterialIndex++,Dye);
+    }
+    // The procedural upper arms and the original forearms share one material.
+    for (int32 I=0; I<Torso->GetNumMaterials(); ++I)
+        Torso->SetMaterial(I,Outfit->GetMaterial(5));
+
+    Torso->RegisterOnBoneTransformsFinalizedDelegate(FOnBoneTransformsFinalizedMultiCast::FDelegate::CreateWeakLambda(
+        Outfit,[Torso,Outfit]() {
+            if (IsValid(Torso) && !Torso->GetOwner()->IsHidden())
+                PoseClothes(Outfit,Torso);
         }));
 }

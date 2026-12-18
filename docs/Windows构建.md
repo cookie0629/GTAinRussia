@@ -1,5 +1,7 @@
 # 《俄区生活》Windows 构建与验证
 
+> 本页仅保留旧版历史记录。旧游戏与部署脚本已清理，当前工程请看[科学城试玩指南](科学城试玩指南.md)。
+
 ## 本机试玩
 
 本机入口为 [RusLife.exe](../Build/Playtest/Windows/RusLife.exe)。复制整份 `Build\Playtest\Windows` 可以保留运行库、游戏内容、Node 服务和模型。更新前请关闭正在运行的游戏。

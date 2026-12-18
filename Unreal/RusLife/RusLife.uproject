@@ -1,18 +1,13 @@
 {
- "FileVersion":3, "EngineAssociation":"5.9", "Category":"Games", "Description":"俄区生活 · Светлоград",
+ "FileVersion":3, "EngineAssociation":"5.9", "Category":"Games", "Description":"GTAinRussian · Академгородок",
  "Modules":[{"Name":"RusLife","Type":"Runtime","LoadingPhase":"Default"}],
  "Plugins":[
-  {"Name":"AudioCapture","Enabled":true},
+  {"Name":"EnhancedInput","Enabled":true},
+  {"Name":"ChaosVehiclesPlugin","Enabled":true},
   {"Name":"ProceduralMeshComponent","Enabled":true},
-  {"Name":"CommonUI","Enabled":true},
-  {"Name":"LiveLink","Enabled":true},
-  {"Name":"HairStrands","Enabled":true},
   {"Name":"RigLogic","Enabled":true},
   {"Name":"MetaHumanSDK","Enabled":true},
   {"Name":"MetaHumanCharacter","Enabled":true,"Optional":true,"TargetAllowList":["Editor"]},
-  {"Name":"StateTree","Enabled":true},
-  {"Name":"GameplayStateTree","Enabled":true},
-  {"Name":"Metasound","Enabled":true},
   {"Name":"PythonScriptPlugin","Enabled":true,"TargetAllowList":["Editor"]}
  ]
 }

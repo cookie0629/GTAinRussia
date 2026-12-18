@@ -1,4 +1,4 @@
-"""Create the street surface assets in Unreal from a seeded, tileable height field."""
+"""Rebuild the two foliage materials used along the Akadem roads."""
 import math
 import random
 import struct
@@ -15,43 +15,7 @@ temp.mkdir(parents=True, exist_ok=True)
 rng = random.Random(31415)
 
 
-def field(count):
-    table = [rng.random() for _ in range(count * count)]
-    def sample(x, y):
-        a, b = x * count / size, y * count / size
-        i, j = int(a), int(b)
-        u, v = a - i, b - j
-        u, v = u*u*(3-2*u), v*v*(3-2*v)
-        def row(k):
-            t = (k % count)*count
-            return (1-u)*table[t+i]+u*table[t+(i+1)%count]
-        return row(j)*(1-v)+v*row(j+1)
-    return sample
-
-
-broad, detail, scale = field(4), field(18), field(45)
-def bitmap(paving):
-    rgba, normal = bytearray(), bytearray()
-    for y in range(size):
-        for x in range(size):
-            wet = max(0, min(1, (broad(x,y)*.72+detail(x,y)*.23+scale(x,y)*.05-.55)*24))
-            edge = min((x+(y//32%2)*32)%64, y%32)
-            grout = paving and edge < 1
-            noise = rng.uniform(-1,1)
-            tile = math.sin((y//32)*7+((x+(y//32%2)*32)//64)*15)
-            light = (109 + 10*tile if paving else 64) + 13*noise + detail(x,y)*12
-            light *= (1-.42*wet)*(.62 if grout else 1)
-            c = int(light)
-            roughness = int(167-143*wet+noise*8)
-            rgba.extend((c+5, c+2, c, roughness))
-            grain = 12 if paving else 21
-            dx = 127+int((1-wet)*rng.uniform(-grain,grain))
-            dy = 127+int((1-wet)*rng.uniform(-grain,grain))
-            normal.extend((251, 99 if grout else dy, 116 if grout else dx, 255))
-    return rgba, normal
-
-
-def texture(name, pixels, normal):
+def texture(name, pixels):
     path = temp / (name + ".tga")
     with path.open("wb") as handle:
         handle.write(struct.pack("<BBB5xHHHHBB", 0,0,2,0,0,size,size,32,40))
@@ -66,45 +30,7 @@ def texture(name, pixels, normal):
     tex=unreal.load_asset(root+"/"+name)
     if not tex:
         raise RuntimeError("Could not import "+name)
-    if normal:
-        tex.set_editor_property("srgb",False)
-        tex.set_editor_property("compression_settings",unreal.TextureCompressionSettings.TC_NORMALMAP)
-        assets.save_loaded_asset(tex)
     return tex
-
-
-def make_surface(name, paving):
-    color,norm=bitmap(paving)
-    packed=texture("T_"+name,color,False)
-    normals=texture("T_"+name+"_N",norm,True)
-    path=root+"/M_"+name
-    mat=unreal.load_asset(path) if assets.does_asset_exist(path) else tools.create_asset("M_"+name,root,unreal.Material,unreal.MaterialFactoryNew())
-    editor.delete_all_material_expressions(mat)
-    def node(cls,x,y,**props):
-        item=editor.create_material_expression(mat,cls,x,y)
-        for key,value in props.items():
-            item.set_editor_property(key,value)
-        return item
-    pos=node(unreal.MaterialExpressionWorldPosition,-900,0)
-    mask=node(unreal.MaterialExpressionComponentMask,-720,0,r=True,g=True,b=False,a=False)
-    uv=node(unreal.MaterialExpressionMultiply,-480,0,const_b=1/640)
-    editor.connect_material_expressions(pos,"",mask,"")
-    editor.connect_material_expressions(mask,"",uv,"A")
-    sample=node(unreal.MaterialExpressionTextureSample,-260,0,texture=packed)
-    bumps=node(unreal.MaterialExpressionTextureSample,-260,310,texture=normals,sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
-    editor.connect_material_expressions(uv,"",sample,"UVs")
-    editor.connect_material_expressions(uv,"",bumps,"UVs")
-    editor.connect_material_property(sample,"RGB",unreal.MaterialProperty.MP_BASE_COLOR)
-    editor.connect_material_property(sample,"A",unreal.MaterialProperty.MP_ROUGHNESS)
-    editor.connect_material_property(bumps,"RGB",unreal.MaterialProperty.MP_NORMAL)
-    editor.set_material_usage(mat,unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES)
-    editor.recompile_material(mat)
-    assets.save_loaded_asset(mat,only_if_is_dirty=False)
-    unreal.log("RUS_STREET "+path)
-
-
-make_surface("Asphalt",False)
-make_surface("Paving",True)
 
 
 # A sprig is painted from the stem out, with enough space between the leaves for
@@ -141,7 +67,7 @@ def tree_card(name, palette):
 
     for angle in [-2.23,-1.52,-.94]:
         branch(254,486,angle,186,3)
-    tex=texture("T_"+name,pixels,False)
+    tex=texture("T_"+name,pixels)
     matname="M_"+name
     path=root+"/"+matname
     mat=unreal.load_asset(path) if assets.does_asset_exist(path) else tools.create_asset(matname,root,unreal.Material,unreal.MaterialFactoryNew())

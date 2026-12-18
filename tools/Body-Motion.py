@@ -1,9 +1,9 @@
 """Use the supplied MetaHuman locomotion as the source for the project's body skeleton."""
 import unreal
 
-body = unreal.load_asset("/Game/MetaHumans/lena/Body/SKM_lena_BodyMesh")
+body = unreal.load_asset("/Game/MetaHumans/player/Body/SKM_player_BodyMesh")
 if not body:
-    raise RuntimeError("Assemble Lena first")
+    raise RuntimeError("Missing player body mesh")
 for name, sequence in [
     ("Idle", "Stand_Idle_Loop"),
     ("Walk", "Walk_Loop_F"),
