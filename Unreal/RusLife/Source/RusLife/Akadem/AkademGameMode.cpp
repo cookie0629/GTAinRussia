@@ -1,5 +1,6 @@
 #include "AkademGameMode.h"
 #include "AkademDistrict.h"
+#include "AkademNavigation.h"
 #include "AkademVehicle.h"
 #include "AkademHome.h"
 #include "ChaosVehicleMovementComponent.h"
@@ -74,7 +75,7 @@ void AAkademPlayerController::StartSession()
     Test=FPlatformMisc::GetEnvironmentVariable(TEXT("AKADEM_AUDIT_TEST"));
     ReportDir=FPlatformMisc::GetEnvironmentVariable(TEXT("AKADEM_AUDIT_DIR"));
     if (ReportDir.IsEmpty() || (Test!=TEXT("Drive") && Test!=TEXT("Smoke") && Test!=TEXT("Tour") &&
-        Test!=TEXT("Garage") && Test!=TEXT("ResumePark") &&
+        Test!=TEXT("Garage") && Test!=TEXT("ResumePark") && Test!=TEXT("Doors") && Test!=TEXT("Slalom") &&
         Test!=TEXT("Brake") && Test!=TEXT("Brake30") && Test!=TEXT("Grade") &&
         Test!=TEXT("LongTour") && Test!=TEXT("ParkTour") && Test!=TEXT("Sights")))
     {
@@ -93,7 +94,7 @@ void AAkademPlayerController::StartSession()
     }
     // Only automated physics checks add a temporary straight or slope.
     // All runs start in the same Akadem level.
-    InLab=Test==TEXT("Drive") || Test==TEXT("Grade") || Test.StartsWith(TEXT("Brake"));
+    InLab=Test==TEXT("Drive") || Test==TEXT("Slalom") || Test==TEXT("Grade") || Test.StartsWith(TEXT("Brake"));
     AkademLight(World);
     if (!InLab) AkademDistrict::Build(World);
     const FTransform Placement(InLab ? FRotator::ZeroRotator : FRotator(0,-37.345365,0),
@@ -175,7 +176,7 @@ void AAkademPlayerController::StartSession()
     {
         Initial=Hero->GetActorLocation();
         Report(FString::Printf(TEXT("map=%s avatar=%d start=%s"),*World->GetMapName(),Hero->HasAvatar(),*Initial.ToString()));
-        FFileHelper::SaveStringToFile(TEXT("seconds,ms,speed,phase\n"),*(ReportDir/TEXT("frametimes.csv")));
+        FFileHelper::SaveStringToFile(TEXT("seconds,ms,speed,phase,car_x_cm,car_y_cm,car_z_cm,yaw_deg\n"),*(ReportDir/TEXT("frametimes.csv")));
     }
 }
 
@@ -183,7 +184,7 @@ bool AAkademPlayerController::Driving() const { return Vehicle && GetPawn()==Veh
 
 static int32 MapSelection(FKey Key)
 {
-    const FKey Choices[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Zero};
+    const FKey Choices[]={EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine,EKeys::Zero};
     for (int32 I=0; I<UE_ARRAY_COUNT(Choices); ++I) if (Key==Choices[I]) return I;
     return INDEX_NONE;
 }
@@ -222,7 +223,7 @@ void AAkademPlayerController::SetupInputComponent()
             Input->BindActionValueLambda(Act,ETriggerEvent::Started,[this,Key](const FInputActionValue&){ Action(Key); });
     };
     for (FKey Key : {EKeys::F,EKeys::E,EKeys::M,EKeys::Escape,EKeys::Q,EKeys::F5,EKeys::Home,
-        EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Zero}) Register(Common,Key);
+        EKeys::One,EKeys::Two,EKeys::Three,EKeys::Four,EKeys::Five,EKeys::Six,EKeys::Seven,EKeys::Eight,EKeys::Nine,EKeys::Zero}) Register(Common,Key);
     for (FKey Key : {EKeys::W,EKeys::S,EKeys::A,EKeys::D,EKeys::SpaceBar})
     {
         Register(Foot,Key);
@@ -261,9 +262,15 @@ void AAkademPlayerController::Action(FKey Key)
     if (MapOpen)
     {
         const int32 Selection=MapSelection(Key);
-        if (Selection>=0 && !InLab) Destination=Key==EKeys::Zero ? -1 : Selection;
+        if (Selection>=0 && !InLab)
+        {
+            Destination=Key==EKeys::Zero ? INDEX_NONE : Selection;
+            RouteStage=0;
+        }
         if (Key==EKeys::Home && !Saving && Transition<=0)
         {
+            if (AkademNavigation::IsLoop(Destination)) Destination=INDEX_NONE;
+            RouteStage=0;
             MapOpen=false;
             SetPause(false);
             FlushPressedKeys();
@@ -292,7 +299,7 @@ void AAkademPlayerController::Action(FKey Key)
     if (Key==EKeys::F5) Save();
     if (Key==EKeys::E)
     {
-        int32 I=Home->Nearest(GetPawn()->GetActorLocation(),Driving());
+        int32 I=Home->Nearest(GetPawn()->GetActorLocation(),Driving(),GetControlRotation().Vector());
         if (I==AAkademHome::Bed) Save();
         else if(I>=0) Home->Operate(I);
     }
@@ -346,9 +353,15 @@ void AAkademPlayerController::PlayerTick(float Dt)
         auto* Act=Axes.Find(Key);
         return Act && Input->GetBoundActionValue(*Act).Get<bool>() ? 1.f : 0.f;
     };
+    if (Driving() && AkademNavigation::Advance(FVector2D(Vehicle->GetActorLocation()),Destination,RouteStage))
+    {
+        Show(Destination==AkademNavigation::ShortLoop ? TEXT("首圈完成，欢迎回家") : TEXT("长圈完成，欢迎回家"));
+        Destination=AkademNavigation::Villa;
+    }
     if (!Test.IsEmpty()) Audit(Dt);
     if (Test!=TEXT("Tour") && Test!=TEXT("LongTour") && Test!=TEXT("ParkTour") &&
-        Test!=TEXT("Garage") && Test!=TEXT("ResumePark") && !Test.StartsWith(TEXT("Brake")) && Transition<=0)
+        Test!=TEXT("Garage") && Test!=TEXT("ResumePark") && Test!=TEXT("Doors") && Test!=TEXT("Slalom") &&
+        !Test.StartsWith(TEXT("Brake")) && Transition<=0)
     {
         const float Gas=Pressed(EKeys::W), Brake=Pressed(EKeys::S);
         Move(Driving() && Brake ? -1.f : Gas-Brake,Pressed(EKeys::D)-Pressed(EKeys::A),Pressed(EKeys::LeftShift)>0,Pressed(EKeys::SpaceBar)>0);
@@ -361,9 +374,9 @@ void AAkademPlayerController::PlayerTick(float Dt)
     if (Driving() && (LastLook-=Dt)<=0 && FMath::Abs(Vehicle->SpeedKmh())>2)
         SetControlRotation(FMath::RInterpTo(GetControlRotation(),
             FRotator(Reverse ? -20 : -12,Vehicle->GetActorRotation().Yaw,0),Dt,4.f));
-    int32 Target=Home->Nearest(Position,Driving());
+    int32 Target=Home->Nearest(Position,Driving(),GetControlRotation().Vector());
     Hint=Home->Prompt(Target);
-    if (!Driving() && CanEnter()) Hint=TEXT("F   坐进驾驶席");
+    if (!Driving() && CanEnter()) Hint+=(Hint.IsEmpty() ? TEXT("F   坐进驾驶席") : TEXT("     /     F   坐进驾驶席"));
     else if (Driving() && Hint.IsEmpty() && !EngineOn) Hint=TEXT("I   点火     /     F   下车");
     if (Driving() && Stopped>=.5f && Home->IsParked(Vehicle))
         Hint=TEXT("已入库     ")+(Hint.IsEmpty() ? FString(TEXT("I   熄火     /     F   下车")) : Hint);

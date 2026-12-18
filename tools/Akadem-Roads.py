@@ -134,7 +134,7 @@ def generate(features, coverage=False):
                 length += math.dist(a, b) / 100
                 if coverage:
                     add_segment(distances, leg, a, b)
-                lines.append(f"{{{{{a[0]}, {a[1]}}}, {{{b[0]}, {b[1]}}}, {lane_count}, ELeg::{leg}}},")
+                lines.append(f"{{{{{a[0]}, {a[1]}}}, {{{b[0]}, {b[1]}}}, {lane_count}, ELeg::{leg}, TEXT({json.dumps(p['name'], ensure_ascii=False)})}},")
             if abs(length - p["length_m"]) > 0.10:
                 raise ValueError(f"Length mismatch on {p['osm_id']}")
             lengths[leg] += length

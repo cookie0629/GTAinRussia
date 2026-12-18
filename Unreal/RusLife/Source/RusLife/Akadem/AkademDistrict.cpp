@@ -348,6 +348,8 @@ void Garden(FStreet& Scene)
     }
 }
 
+#include "AkademStreets.inl"
+
 void Populate(FStreet& Scene)
 {
     FRandomStream Rng(20981688);
@@ -376,6 +378,8 @@ void Populate(FStreet& Scene)
         }
         Next -= Len;
     }
+
+    StreetFurniture(Scene, Plots);
 
     // Sample the interiors of mixed woodland patches west of НГУ and
     // behind the halls (OSM 48666265, 51189508, 587968226, 91853594).
@@ -485,7 +489,7 @@ void LayRoads(FStreet& Scene)
     }
 }
 
-void Crossings(FStreet& Scene)
+void StreetNames(FStreet& Scene)
 {
     // Distances follow each leg, including short OSM sections at intersections.
     struct FMarker
@@ -505,33 +509,15 @@ void Crossings(FStreet& Scene)
     };
     for (const auto& Marker : Markers)
     {
-        double Distance = Marker.Metres;
-        for (const auto& Segment : Roads())
-        {
-            if (Segment.Leg != Marker.Leg)
-                continue;
-            const FVector2D Delta = (Segment.End - Segment.Start) / 100;
-            if (Delta.Size() < Distance)
-            {
-                Distance -= Delta.Size();
-                continue;
-            }
-            const FVector2D Dir = Delta.GetSafeNormal(), Right(-Dir.Y, Dir.X);
-            const FVector2D P = Segment.Start / 100 + Dir * Distance;
-            const double Yaw = Heading(Dir), Half = 1.625 * Segment.Lanes;
-            Scene.Add(P, .016, {4.6, 2 * Half, 1}, Yaw, Asphalt, EShape::Plane);
-            for (int32 I = 0; I < Segment.Lanes * 4; ++I)
-                Scene.Add(P + Right * ((I + .5) * .8125 - Half), .019, {3.6, .43, 1},
-                          Yaw, Paint, EShape::Plane);
-            const FVector2D Post = P + Right * (Half + 3.) + Dir * 2.5;
-            if (!NearRoad(Post, 2.4) && !NearVilla(Post, 3.))
-            {
-                Scene.Add(Post, 1.65, {.12, .12, 3.3}, 0, Metal, EShape::Post, true);
-                Scene.Add(Post, 3.35, {.14, 4.84, .61}, Yaw, 0x195079);
-                Scene.Sign(Post - Dir * .09, 3.35, Yaw + 180, FCString::Strlen(Marker.Text)>21 ? .36 : .46, Marker.Text);
-            }
-            break;
-        }
+        FStreetPoint Point;
+        if (!LocateStreet(Marker.Leg, Marker.Metres, Point))
+            continue;
+        const FVector2D Post = Point.At(2.5, Point.Half + 3.);
+        if (NearRoad(Post, 2.4) || NearVilla(Post, 3.))
+            continue;
+        Scene.Add(Post, 1.65, {.12, .12, 3.3}, 0, Metal, EShape::Post, true);
+        Scene.Add(Post, 3.35, {.14, 4.84, .61}, Point.Yaw, 0x195079);
+        Scene.Sign(Post - Point.Dir * .09, 3.35, Point.Yaw + 180, FCString::Strlen(Marker.Text)>21 ? .36 : .46, Marker.Text);
     }
 }
 }
@@ -540,7 +526,7 @@ void Build(UWorld* World)
 {
     FStreet Scene(World);
     LayRoads(Scene);
-    Crossings(Scene);
+    StreetNames(Scene);
     Populate(Scene);
     Garden(Scene);
     Scene.Finish();

@@ -98,6 +98,7 @@ void AAkademHome::BuildLab()
     for (int32 S : {-1,1})
     {
         Box({11100,S*455.,1},{23200,9,1},0xf3ead6,false);
+        if (S<0 && FPlatformMisc::GetEnvironmentVariable(TEXT("AKADEM_AUDIT_TEST"))==TEXT("Slalom")) continue;
         for (int32 I=0; I<=20; ++I)
             Box({I*1000.,S*600.,46},{12,12,92},I%2 ? 0xe5983e : 0xe1ece8);
     }
@@ -224,6 +225,30 @@ void DressVilla(AAkademHome* Home, UStaticMesh* Cube, UMaterialInterface* Base,
     Add({-94,-356,122},{5,2,8},Slate);
     Add({439,-660,235},{7,155,10},Nut);
     Add({462,-660,235},{7,155,10},Ink);
+    // Entry bench, open shoe shelf and brass hooks on the fixed wall.
+    Add({421,-472,10},{40,162,5},Nut);
+    Add({421,-472,44},{42,164,6},Oak);
+    Add({421,-472,51},{39,154,8},Teal);
+    Add({440,-472,132},{4,156,143},Nut);
+    for (double Y : {-549.,-472.,-395.})
+        Add({421,Y,26},{38,5,32},Nut);
+    for (int32 I=0;I<4;++I)
+    {
+        const double Y=-530.+I*39;
+        Add({434,Y,132},{5,37,142},I%2 ? Cedar : Oak);
+        Add({425,Y,177},{15,3,3},Gold);
+        Add({417,Y,181},{3,3,10},Gold);
+        for (double Side : {-1.,1.})
+        {
+            const double Lane=Y+Side*7;
+            Add({420,Lane,14},{31,11,3},Linen);
+            Add({420,Lane,18},{30,11,6},I%2 ? Ink : Rust);
+            Add({427,Lane,23},{16,11,6},I%2 ? Ink : Rust);
+        }
+    }
+    Add({423,-530,162},{3,2,28},Ink);
+    Add({423,-530,145},{4,7,11},Slate);
+    Add({420,-530,146},{2,4,2},Gold);
     for (double S : {-1.,1.})
     {
         Add({100+S*157,-625,1.81},{3,279,.22},Linen);
@@ -502,6 +527,23 @@ void AAkademHome::BeginPlay()
     // Sliding gate and front door. Keep the garage apron clear of collision seams.
     Door({1510,0,75},{16,500,150},Charcoal,{0,515,0});
     Door({450,-660,116},{12,140,232},Timber,{0,-154,0});
+    // The pair of faces on each post shares one material per motor.
+    for (int32 I : {0,2})
+    {
+        auto* Signal=UMaterialInstanceDynamic::Create(Base,this);
+        Signals.Add(Signal);
+        for (double Side : {-1.,1.})
+        {
+            const FVector Post=I==0 ? FVector(406,Side*247,122) : FVector(1510,Side*262,106);
+            for (double Face : {-1.,1.})
+            {
+                const FVector Mount=Post+FVector(Face*(I==0 ? 16. : 20.),0,0);
+                Box(Mount,{5,18,29},Charcoal,false);
+                Box(Mount+FVector(Face*3,0,0),{3,13,21},Charcoal,false)->SetMaterial(0,Signal);
+            }
+        }
+        UpdateSignal(I);
+    }
     Box({2065,0,.7},{3490,570,1},0x948e81,false);
     Box({926,-505,.9},{1152,1820,1},0xaca79a,false);
     for (int32 S : {-1,1})
@@ -643,17 +685,22 @@ bool AAkademHome::IsParked(const AAkademVehicle* Car) const
 bool AAkademHome::IsBlocked(int32 I) const
 {
     if (!Doors.IsValidIndex(I)) return false;
+    const FVector Extent=I==0 ? FVector(28,220,130) : Doors[I]->GetRelativeScale3D()*50+FVector(10,10,0);
+    return BlockedRegion(Origin[I],Extent);
+}
+
+bool AAkademHome::BlockedRegion(FVector Center,FVector Extent) const
+{
     FCollisionObjectQueryParams Objects;
     Objects.AddObjectTypesToQuery(ECC_Pawn);
     Objects.AddObjectTypesToQuery(ECC_Vehicle);
     Objects.AddObjectTypesToQuery(ECC_PhysicsBody);
-    const FVector Extent=I==0 ? FVector(28,220,130) : Doors[I]->GetRelativeScale3D()*50+FVector(10,10,0);
-    if (GetWorld()->OverlapAnyTestByObjectType(GetActorTransform().TransformPosition(Origin[I]),
+    if (GetWorld()->OverlapAnyTestByObjectType(GetActorTransform().TransformPosition(Center),
         GetActorQuat(),Objects,FCollisionShape::MakeBox(Extent),FCollisionQueryParams(NAME_None,false,this)))
         return true;
     // Swinging car doors have no blocking physics body. Include their sweep
     // in the sensor, without adding a second collision response to the car.
-    const FBox Opening(Origin[I]-Extent,Origin[I]+Extent);
+    const FBox Opening(Center-Extent,Center+Extent);
     for (TActorIterator<AAkademVehicle> It(GetWorld());It;++It)
     {
         for (int32 Side : {-1,1})
@@ -665,6 +712,18 @@ bool AAkademHome::IsBlocked(int32 I) const
         }
     }
     return false;
+}
+
+void AAkademHome::UpdateSignal(int32 I)
+{
+    if (I%2 || !Signals.IsValidIndex(I/2)) return;
+    const int32 StateIndex=Obstructed[I] ? 3 : Alpha[I]!=(Open[I] ? 1.f : 0.f) ? 2 : Open[I] ? 1 : 0;
+    if (StateIndex==SignalState[I/2]) return;
+    SignalState[I/2]=StateIndex;
+    static const FLinearColor Colors[]={
+        {.04f,.05f,.06f},{.03f,2.8f,.24f},{3.f,1.12f,.04f},{3.4f,.03f,.01f}
+    };
+    Signals[I/2]->SetVectorParameterValue(TEXT("Color"),Colors[StateIndex]);
 }
 
 void AAkademHome::PositionDoor(int32 I)
@@ -697,6 +756,7 @@ void AAkademHome::PositionDoor(int32 I)
     }
     else Doors[I]->SetRelativeLocation(Origin[I]+Travel[I]*Alpha[I]);
     Doors[I]->SetCollisionEnabled(Alpha[I]>=.995f ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
+    UpdateSignal(I);
 }
 
 void AAkademHome::Restore(uint8 Mask)
@@ -705,6 +765,7 @@ void AAkademHome::Restore(uint8 Mask)
     for (int32 I=0; I<Doors.Num(); ++I)
     {
         Obstructed[I]=!(Mask & (1<<I)) && IsBlocked(I);
+        Paused[I]=false;
         Repaired|=Obstructed[I];
         Open[I]=(Mask & (1<<I)) || Obstructed[I];
         Alpha[I]=Open[I] ? 1.f : 0.f;
@@ -730,8 +791,9 @@ void AAkademHome::Operate(int32 I)
 {
     if (!Doors.IsValidIndex(I) || Alpha[I]!=(Open[I] ? 1.f : 0.f)) return;
     Obstructed[I]=Open[I] && IsBlocked(I);
-    if (Obstructed[I]) return;
+    if (Obstructed[I]) { UpdateSignal(I); return; }
     Open[I]=!Open[I];
+    UpdateSignal(I);
     AkademAudio::Door(GetWorld(),GetActorTransform().TransformPosition(Origin[I]),!Open[I],I%2 ? 0.f : 1.3f);
 }
 void AAkademHome::Tick(float Dt)
@@ -741,24 +803,52 @@ void AAkademHome::Tick(float Dt)
     {
         if (!Open[I] && Alpha[I]>0 && IsBlocked(I))
             Open[I]=Obstructed[I]=true;
-        if (Obstructed[I] && IsOpen(I) && !IsBlocked(I)) Obstructed[I]=false;
+        if (Obstructed[I] && IsOpen(I) && !IsBlocked(I))
+        {
+            Obstructed[I]=false;
+            UpdateSignal(I);
+        }
         float Next=FMath::FInterpConstantTo(Alpha[I],Open[I] ? 1.f : 0.f,Dt,I%2 ? 1.95f : .72f);
         if (Next==Alpha[I]) continue;
+        // Only scan the moving edge on retraction. Occupants in the opening
+        // must not stop the door from retreating away from them.
+        if (Open[I] && I!=0)
+        {
+            const FVector Along=Travel[I].GetSafeNormal();
+            const FVector Half=Doors[I]->GetRelativeScale3D()*50;
+            const FVector Ahead=Origin[I]+Travel[I]*((Alpha[I]+Next)*.5f)+Along*Half;
+            const FVector Span=Half-Along.GetAbs()*Half+Travel[I].GetAbs()*((Next-Alpha[I])*.5f)+FVector(6,6,0);
+            if (BlockedRegion(Ahead,Span))
+            {
+                Paused[I]=Obstructed[I]=true;
+                UpdateSignal(I);
+                continue;
+            }
+            if (Paused[I])
+            {
+                Paused[I]=false;
+                Obstructed[I]=IsBlocked(I);
+            }
+        }
         Alpha[I]=Next;
         PositionDoor(I);
     }
 }
-int32 AAkademHome::Nearest(const FVector& P, bool InCar) const
+int32 AAkademHome::Nearest(const FVector& P, bool InCar, const FVector& View) const
 {
     FVector L=GetActorTransform().InverseTransformPosition(P);
     if(!Lab && !InCar && L.Z>320 && FVector::Dist2D(L,{-250,-670,392})<235) return Bed;
     int32 Best=INDEX_NONE;
-    double Range=InCar ? 675 : 226;
+    const double Range=InCar ? 675 : 226;
+    const FVector Facing=GetActorTransform().InverseTransformVectorNoScale(View).GetSafeNormal2D();
+    double BestScore=TNumericLimits<double>::Max();
     for (int32 I=0; I<Doors.Num(); ++I)
     {
         if ((InCar && I%2) || FMath::Abs(L.Z-Origin[I].Z)>160) continue;
-        double D=FVector::Dist2D(L,Origin[I]);
-        if (D<Range) { Best=I; Range=D; }
+        const FVector Delta=Origin[I]-L;
+        if (Delta.Size2D()>=Range) continue;
+        const double Score=Delta.Size2D()-135.*FVector::DotProduct(Facing,Delta.GetSafeNormal2D());
+        if (Score<BestScore) { Best=I; BestScore=Score; }
     }
     return Best;
 }
@@ -767,6 +857,7 @@ FString AAkademHome::Prompt(int32 I) const
     if (I==Bed) return TEXT("E   在床边保存");
     if (!Doors.IsValidIndex(I)) return {};
     static const TCHAR* Names[]={TEXT("车库门"),TEXT("内门"),TEXT("院门"),TEXT("入户门")};
+    if (Paused[I]) return FString::Printf(TEXT("%s暂停，请离开门扇滑动区"),Names[I]);
     if (Obstructed[I])
         return FString::Printf(TEXT("%s受阻，%s"),Names[I],IsOpen(I) ? TEXT("请移开后重试") : TEXT("正在重新开启"));
     if (Alpha[I]!=(Open[I] ? 1.f : 0.f))

@@ -150,6 +150,7 @@ def generate():
             previous = points[-1]
             known.update(points)
             lines.append(f"// {name} (way {way}, v{version})")
+            street = {"parking_aisle": "停车通道", "service": "接入道路"}.get(name, name)
             lanes = 1 if name == "parking_aisle" else 2
             coords = [ROADS["project"](pt, origin) for pt in points]
             for a, b in zip(coords, coords[1:]):
@@ -158,7 +159,7 @@ def generate():
                     raise ValueError(f"Degenerate or duplicate segment on OSM way {way}")
                 edges.add(edge)
                 length += math.dist(a, b) / 100
-                lines.append(f"{{{{{a[0]}, {a[1]}}}, {{{b[0]}, {b[1]}}}, {lanes}, ELeg::Spur}},")
+                lines.append(f"{{{{{a[0]}, {a[1]}}}, {{{b[0]}, {b[1]}}}, {lanes}, ELeg::Spur, TEXT({json.dumps(street, ensure_ascii=False)})}},")
     print(f"Landmark roads: {len(edges)} segments, {length:.2f} m")
     return "\n".join(lines) + "\n"
 

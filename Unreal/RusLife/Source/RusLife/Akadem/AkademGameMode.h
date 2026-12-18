@@ -80,6 +80,7 @@ public:
     UPROPERTY() TObjectPtr<AAkademVehicle> Vehicle;
     UPROPERTY() TObjectPtr<AAkademHome> Home;
     int32 Destination = -1;
+    int32 RouteStage = 0;
     FString Hint;
     FString Notice;
     bool MapOpen = false, EngineOn = false, Reverse = false, Headlights = false;
@@ -123,6 +124,8 @@ private:
     void Audit(float Dt);
     void Tour(float Dt);
     void Garage(float Dt);
+    void DoorAudit(float Dt);
+    void Slalom(float Dt);
     UPROPERTY() TObjectPtr<class UBoxComponent> DoorBlocks[2];
     int32 Cycles=0;
     TArray<FVector2D> TourPath;

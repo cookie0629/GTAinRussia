@@ -55,13 +55,17 @@ void AAkademHUD::DrawHUD()
     };
     const auto Stops=AkademNavigation::Stops();
     const bool Lab=PC->Home->Lab;
-    const auto* Target=!Lab && Stops.IsValidIndex(PC->Destination) ? &Stops[PC->Destination] : nullptr;
-    const auto Route=AkademNavigation::FindRoute(FVector2D(Car),Target ? PC->Destination : INDEX_NONE);
+    const bool Loop=AkademNavigation::IsLoop(PC->Destination);
+    const int32 PinIndex=Loop ? AkademNavigation::Villa : PC->Destination;
+    const auto* Target=!Lab && Stops.IsValidIndex(PinIndex) ? &Stops[PinIndex] : nullptr;
+    const auto Route=AkademNavigation::Guidance(FVector2D(Car),PC->Destination,PC->RouteStage);
+    const TCHAR* TripName=Loop ? (PC->Destination==AkademNavigation::ShortLoop ? TEXT("首圈 · 回别墅") : TEXT("长圈 · 回别墅"))
+        : (Target ? Target->Name : TEXT(""));
     FString Remaining;
     if (Target)
     {
         if (Route.Points.IsEmpty()) Remaining=TEXT("道路未连通");
-        else if (Route.Arrived()) Remaining=TEXT("已到达");
+        else if (Route.Arrived() && !Loop) Remaining=TEXT("已到达");
         else if (Route.Metres>=1000) Remaining=FString::Printf(TEXT("%.2f km"),Route.Metres*.001);
         else Remaining=FString::Printf(TEXT("%.0f m"),Route.Metres);
     }
@@ -83,19 +87,22 @@ void AAkademHUD::DrawHUD()
             Label(TEXT("道路导航在科学城内开放"),64,198,1.27f,White);
             return;
         }
-        Label(TEXT("按数字键选择目的地"),64,138,1.26f,White);
+        Label(TEXT("按数字键选地点或环线"),64,138,1.26f,White);
         Label(TEXT("0    取消导航"),342,140,1.1f,Muted);
-        for (int32 I=0; I<Stops.Num(); ++I)
+        for (int32 I=0; I<=AkademNavigation::LongLoop; ++I)
         {
-            const double Y=176+I*55;
+            const double Y=176+I*44;
             const bool Selected=I==PC->Destination;
-            Rect(62,Y,392,51,Selected ? FLinearColor(.085f,.067f,.03f) : Panel);
-            Rect(76,Y+10,31,31,Selected ? Gold : Line);
-            Label(FString::FromInt(I+1),91.5,Y+13,1.29f,Selected ? Ink : White,true);
-            Label(Stops[I].Name,126,Y+3,1.21f,Selected ? Gold : White,false,208);
-            Label(Stops[I].Street,126,Y+26,1.f,Muted,false,208);
+            Rect(62,Y,392,41,Selected ? FLinearColor(.085f,.067f,.03f) : Panel);
+            Rect(76,Y+5,31,31,Selected ? Gold : Line);
+            Label(FString::FromInt(I+1),91.5,Y+8,1.29f,Selected ? Ink : White,true);
+            const bool Short=I==AkademNavigation::ShortLoop;
+            const TCHAR* Name=Stops.IsValidIndex(I) ? Stops[I].Name : Short ? TEXT("首圈    3.28 km") : TEXT("长圈    5.70 km");
+            const TCHAR* Detail=Stops.IsValidIndex(I) ? Stops[I].Street : Short ? TEXT("经大学大街回别墅") : TEXT("经皮罗戈夫街回别墅");
+            Label(Name,126,Y+1,1.1f,Selected ? Gold : White,false,208);
+            Label(Detail,126,Y+21,.93f,Muted,false,208);
             if (Selected)
-                Label(Remaining,391,Y+13,1.24f,Gold,true,105);
+                Label(Remaining,391,Y+8,1.24f,Gold,true,105);
         }
         Label(TEXT("© OpenStreetMap contributors    ODbL 1.0    www.openstreetmap.org/copyright"),64,H-47,1.f,Muted);
 
@@ -129,13 +136,30 @@ void AAkademHUD::DrawHUD()
         for (int32 I=1; I<Route.Points.Num(); ++I)
             Stroke(Pin(Route.Points[I-1]),Pin(Route.Points[I]),Gold,6.f);
 
+        if (Loop)
+        {
+            // Place directional chevrons at regular distances, irrespective
+            // of how densely the source centreline was sampled.
+            double Until=30000.;
+            for (int32 I=1; I<Route.Points.Num(); ++I)
+            {
+                const auto A=Route.Points[I-1], B=Route.Points[I];
+                const double Length=(B-A).Size();
+                while (Until<=Length)
+                {
+                    Arrow(Pin(A+(B-A)*(Until/Length)),(Project(B)-Project(A)).GetSafeNormal(),Ink);
+                    Until+=60000.;
+                }
+                Until-=Length;
+            }
+        }
         for (int32 I=0; I<Stops.Num(); ++I)
         {
             const auto Dot=Project(Stops[I].Position);
             const bool West=I!=2 && I!=4;
             const double X=West ? Project(Bounds.Min).X-190 : Project(Bounds.Max).X+22;
             const double Y=Dot.Y+(I==3 ? -25 : I==4 ? 18 : 0);
-            const auto Color=I==PC->Destination ? Gold : White;
+            const auto Color=I==PinIndex ? Gold : White;
             Stroke(Dot,{West ? X+168 : X,Y},Color,1.3f);
             Rect(Dot.X-7,Dot.Y-7,14,14,Ink);
             Rect(Dot.X-5,Dot.Y-5,10,10,Color);
@@ -150,7 +174,8 @@ void AAkademHUD::DrawHUD()
         const double Yaw=PC->Driving() ? PC->Vehicle->GetActorRotation().Yaw : PC->GetControlRotation().Yaw;
         Arrow(HeroPin,FVector2D(0,-1).GetRotated(Yaw),Green);
 
-        Label(TEXT("首圈   3.28 km     /     长圈   5.70 km"),Left+25,Top+21,1.15f,White);
+        Label(Loop ? FString::Printf(TEXT("%s    /    剩余 %s"),TripName,*Remaining) :
+            FString(TEXT("8   首圈   3.28 km     /     9   长圈   5.70 km")),Left+25,Top+21,1.15f,Loop ? Gold : White);
         Label(TEXT("北"),Edge-43,Top+16,1.08f,White,true);
         Arrow({Edge-43,Top+54},{0,-1},White);
         Arrow({Left+37,Bottom-30},{0,-1},Green);
@@ -165,7 +190,7 @@ void AAkademHUD::DrawHUD()
         const double Bar=50000*Zoom;
         Rect(Edge-30-Bar,Bottom-26,Bar,2,Muted);
         Label(TEXT("500 m"),Edge-30-Bar*.5,Bottom-51,1.04f,Muted,true);
-        Label(TEXT("从 G 63 当前位置出发    ·    按双向道路计算最短路线，仅供游戏内使用"),Edge-456,H-47,1.f,Muted,false,456);
+        Label(Loop ? TEXT("从林间车道入口起算    ·    剩余距离含接入路线和回家车道") : TEXT("从 G 63 当前位置出发    ·    按双向道路计算最短路线，仅供游戏内使用"),Edge-456,H-47,1.f,Muted,false,456);
         return;
     }
     Rect(32,32,324,78,Back);
@@ -173,14 +198,18 @@ void AAkademHUD::DrawHUD()
     Label(TEXT("АКАДЕМГОРОДОК"),53,43,1.28f,White);
     FString Location=TEXT("林间别墅   /   Морской проспект");
     if (PC->Home->Lab) Location=TEXT("驾驶试验场");
-    else if (D>=30) Location=FString::Printf(TEXT("距家 %.0f m"),D);
-    Label(Location,53,77,1.f,Green);
+    else if (D>=30)
+    {
+        const auto* Street=AkademNavigation::StreetAt(FVector2D(P));
+        Location=Street ? FString(Street) : FString::Printf(TEXT("距家 %.0f m"),D);
+    }
+    Label(Location,53,77,1.f,Green,false,291);
     Rect(W-245,32,213,45,Back);
     Label(TEXT("M   地图     Esc   暂停"),W-225,43,1.08f,Muted);
     if (!PC->Driving() && Target)
     {
         Rect(W-344,83,312,42,Back);
-        Label(FString::Printf(TEXT("驾车去 %s    %s"),Target->Name,*Remaining),W-327,92,1.07f,Gold,false,278);
+        Label(FString::Printf(TEXT("驾车   %s    %s"),TripName,*Remaining),W-327,92,1.07f,Gold,false,278);
     }
     if (PC->Driving())
     {
@@ -239,8 +268,35 @@ void AAkademHUD::DrawHUD()
                     Rect(Origin.X+Stop.X-4,Origin.Y+Stop.Y-4,8,8,Back);
                 }
                 Rect(32,H-288,262,39,Back);
-                Label(Target->Name,45,H-281,1.15f,White,false,141);
+                Label(TripName,45,H-281,1.15f,White,false,141);
                 Label(Remaining,239,H-281,1.15f,Gold,true,95);
+                if (!Route.Points.IsEmpty() && (!Route.Arrived() || Loop))
+                {
+                    const auto Turn=AkademNavigation::NextTurn(Route,Forward);
+                    const bool Near=Turn.Side && Turn.Metres<50;
+                    const FLinearColor Accent=Near ? Gold : Green;
+                    Rect(32,H-342,262,53,Back);
+                    Rect(32,H-342,4,53,Accent);
+                    const FVector2D Base(64,H-303);
+                    if (Turn.Side==2)
+                    {
+                        Stroke(Base,Base+FVector2D(0,-23),Accent,4);
+                        Stroke(Base+FVector2D(0,-23),Base+FVector2D(-15,-23),Accent,4);
+                        Arrow(Base+FVector2D(-15,-10),{0,1},Accent);
+                    }
+                    else if (Turn.Side)
+                    {
+                        Stroke(Base,Base+FVector2D(0,-19),Accent,4);
+                        Arrow(Base+FVector2D(Turn.Side*10,-19),{double(Turn.Side),0},Accent);
+                    }
+                    else Arrow(Base-FVector2D(0,12),{0,-1},Accent);
+                    FString Guide=Turn.Text;
+                    if (Turn.Side && Turn.Metres>=8)
+                        Guide=FString::Printf(TEXT("%.0f m 后%s"),Turn.Metres,Turn.Text);
+                    else if (!Turn.Side && Loop && Route.Metres<55) Guide=TEXT("驶入别墅车库");
+                    Label(Guide,95,H-(Turn.Street ? 340 : 331),1.28f,Accent,false,187);
+                    if (Turn.Street) Label(Turn.Street,95,H-313,.98f,White,false,188);
+                }
             }
             const FVector2D HomeVector=Local(FVector2D(House));
             // Keep distant houses pinned to the frame along their true bearing.
@@ -316,6 +372,6 @@ void AAkademHUD::DrawHUD()
     if(!Cue.IsEmpty())
     {
         Rect(W*.5-225,H-108,450,57,Back);
-        Label(Cue,W*.5,H-95,1.22f,PC->Notice.IsEmpty()?White:Gold,true);
+        Label(Cue,W*.5,H-95,1.22f,PC->Notice.IsEmpty()?White:Gold,true,426);
     }
 }

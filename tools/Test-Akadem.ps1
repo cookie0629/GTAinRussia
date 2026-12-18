@@ -2,13 +2,13 @@ param(
   [ValidateSet('Editor','Shipping')][string]$Mode='Shipping',
   [switch]$LocalHero,
   [switch]$Launcher,
-  [ValidateSet('Smoke','Drive','Tour','LongTour','ParkTour','Garage','Sights','Brake','Brake30','Grade')][string]$Test='Smoke',
+  [ValidateSet('Smoke','Drive','Doors','Slalom','Tour','LongTour','ParkTour','Garage','Sights','Brake','Brake30','Grade')][string]$Test='Smoke',
   [ValidateRange(1,86400)][int]$Seconds=1200,
   [string]$Engine='D:\Unreal\UE_5.9'
 )
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
-$Test=@('Smoke','Drive','Tour','LongTour','ParkTour','Garage','Sights','Brake','Brake30','Grade') -eq $Test | Select-Object -First 1
+$Test=@('Smoke','Drive','Doors','Slalom','Tour','LongTour','ParkTour','Garage','Sights','Brake','Brake30','Grade') -eq $Test | Select-Object -First 1
 $map='L_Akadem'
 $program=Join-Path $root 'Build/AkademLocal/Windows/RusLife/Binaries/Win64/RusLife-Win64-Shipping.exe'
 if ($Launcher) {
@@ -87,7 +87,7 @@ foreach ($phase in $phases) {
   }
 }
 if ($Test -eq 'Sights') {
-  foreach ($step in 0..29) {
+  foreach ($step in 0..34) {
     $image=Join-Path $run ('step-{0:D2}.png' -f $step)
     if (!(Test-Path -LiteralPath $image -PathType Leaf) -or (Get-Item -LiteralPath $image).Length -eq 0) {
       throw "Missing or empty Sights capture $image"

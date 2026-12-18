@@ -4,7 +4,7 @@
 
 **[启动本机试玩](Build/AkademLocal/Windows/RusLife.exe)** · [操作指南](docs/科学城试玩指南.md) · [地标图](docs/科学城地标.jpg) · [首圈路线](docs/科学城首圈.png)
 
-- 在车门旁按 F 上下车，按 E 开关车库门和院门，按 I 点火。M 打开地图，1 至 7 选目的地。
+- 在车门旁按 F 上下车，按 E 开关车库门和院门，按 I 点火。M 打开地图，1 至 7 选目的地，8 或 9 选首圈或长圈，0 取消。按 M 返回驾驶，跟随转弯提示开回别墅。
 - 车辆停稳后按 F5 保存。个人存档使用 `Akadem_v1_A` 和 `Akadem_v1_B` 双槽。
 - [Unreal 项目](Unreal/RusLife/RusLife.uproject) 使用 UE 5.9、C++ 和 Chaos Vehicles。用 `tools/Build-Unreal.ps1 -Mode Shipping` 构建，运行 `tools/Test-Akadem.ps1 -Test Smoke -Launcher` 可检查启动与存读档。
 - 构建和运行都需要本机的 `Hero_v05.akhead`。源照片、私人模型、含人物的验证截图和试玩包只保留在本机。克隆仓库不会包含这些文件。

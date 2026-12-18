@@ -29,7 +29,9 @@ void AAkademPlayerController::Audit(float Dt)
     const float Speed=Vehicle->SpeedKmh();
     PeakSpeed=FMath::Max(PeakSpeed,Speed);
     const FVector P=GetPawn()->GetActorLocation();
-    FFileHelper::SaveStringToFile(FString::Printf(TEXT("%.4f,%.4f,%.2f,%d\n"),Elapsed,Dt*1000.f,Speed,Step),
+    const auto AutoPos=Vehicle->GetActorLocation();
+    FFileHelper::SaveStringToFile(FString::Printf(TEXT("%.4f,%.4f,%.2f,%d,%.1f,%.1f,%.1f,%.2f\n"),
+        Elapsed,Dt*1000.f,Speed,Step,AutoPos.X,AutoPos.Y,AutoPos.Z,Vehicle->GetActorRotation().Yaw),
         *(ReportDir/TEXT("frametimes.csv")),FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM,&IFileManager::Get(),FILEWRITE_Append);
     auto Finish=[&](bool Pass)
     {
@@ -65,6 +67,13 @@ void AAkademPlayerController::Audit(float Dt)
         if (Test==TEXT("Smoke")) Key(EKeys::W,true);
         if (Test==TEXT("Drive")) Key(EKeys::D,true);
         Next(true);
+        return;
+    }
+    if(Test==TEXT("Slalom") || Test==TEXT("Doors"))
+    {
+        if (Step>=100) Finish(Step==100);
+        else if (Test==TEXT("Slalom")) Slalom(Dt);
+        else DoorAudit(Dt);
         return;
     }
     if(Test==TEXT("Grade") || Test.StartsWith(TEXT("Brake")))
@@ -172,6 +181,42 @@ void AAkademPlayerController::Audit(float Dt)
             }
             if (Stops.Num()!=7) {Finish(false);return;}
             Report(TEXT("49 route pairs and map selection passed"));
+            const FVector2D GarageXY(Home->GetActorLocation());
+            for (const auto Button : {EKeys::Eight,EKeys::Nine})
+            {
+                Action(Button);
+                const bool Long=Button==EKeys::Nine;
+                const auto Route=AkademNavigation::Guidance(GarageXY,Destination,RouteStage);
+                const auto First=AkademNavigation::NextTurn(Route,FVector2D(Home->GetActorForwardVector()));
+                Report(FString::Printf(TEXT("Circuit %d: %.2f m, %d nodes, first turn %d at %.1f m"),
+                    Destination+1,Route.Metres,Route.Points.Num(),First.Side,First.Metres));
+                int32 Stage=0;
+                if (Destination!=(Long ? AkademNavigation::LongLoop : AkademNavigation::ShortLoop)
+                    || RouteStage!=0 || Route.Arrived() || First.Side!=-1 || FMath::Abs(First.Metres-44.)>1.
+                    || FMath::Abs(Route.Metres-(Long ? 5696.35 : 3282.33)-88.)>1.
+                    || !Route.Points.Last().Equals(GarageXY,1.)
+                    || AkademNavigation::Advance(GarageXY,Destination,Stage) || Stage!=0)
+                {Finish(false);return;}
+                auto Outbound=AkademNavigation::Guidance(FVector2D(Home->Point(4400,0)),Destination,1);
+                const auto NextCorner=AkademNavigation::NextTurn(Outbound,FVector2D(-.607,-.795));
+                const auto WrongWay=AkademNavigation::NextTurn(Outbound,FVector2D(.607,.795));
+                if (NextCorner.Side!=1 || NextCorner.Metres<640 || NextCorner.Metres>680 ||
+                    !NextCorner.Street || FCString::Strcmp(NextCorner.Street,TEXT("улица Ильича"))!=0 ||
+                    WrongWay.Side!=2) {Finish(false);return;}
+                const auto Away=AkademNavigation::Guidance(Stops[2].Position,Destination,Stage);
+                if (Away.Metres<=Route.Metres || !Away.Points.Last().Equals(GarageXY,1.))
+                {Finish(false);return;}
+                for (int32 I=0; I<Route.Points.Num(); ++I)
+                {
+                    const bool Done=AkademNavigation::Advance(Route.Points[I],Destination,Stage);
+                    if (Done!=(I==Route.Points.Num()-1)) {Finish(false);return;}
+                }
+                if (Stage!=(Long ? 6 : 5)) {Finish(false);return;}
+                Action(EKeys::Zero);
+                if (Destination!=INDEX_NONE || RouteStage!=0) {Finish(false);return;}
+            }
+            Action(EKeys::Eight);
+            Report(TEXT("Both circuits, turn at driveway, distant approach, completion and cancellation passed"));
             Next(true);
             FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this](float)
             {
@@ -213,7 +258,12 @@ void AAkademPlayerController::Audit(float Dt)
             {SUV({353,-31,33}),SUV({246,0,8}),52},
             {SUV({-356,34,38}),SUV({-247,0,13}),55},
             {SUV({18,-34,48}),SUV({55,-44,31.5}),62},
-            {SUV({161,-191,-34}),SUV({144.5,-100,-58}),56}
+            {SUV({161,-191,-34}),SUV({144.5,-100,-58}),56},
+            {{52649,-40246,183},{54312,-40385,151},65},
+            {{120226,-57907,176},{121614,-57235,145},72},
+            {{222989,-12672,183},{220628,-10821,160},76},
+            {{175909,22512,185},{174094,22427,148},65},
+            {{26975,-20812,180},{29416,-22558,164},77}
         };
         const int32 Index=Step-2;
         if(Index>=UE_ARRAY_COUNT(Views))
@@ -458,5 +508,6 @@ void AAkademPlayerController::Audit(float Dt)
         }
         return;
     }
+    if (Step==101) {Finish(false);return;}
     Tour(Dt);
 }

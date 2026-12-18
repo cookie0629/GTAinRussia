@@ -1,7 +1,6 @@
 #include "AkademGameMode.h"
 #include "AkademVehicle.h"
 #include "AkademHome.h"
-#include "AkademDistrict.h"
 #include "AkademNavigation.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "UnrealClient.h"
@@ -29,7 +28,15 @@ void AAkademPlayerController::Tour(float Dt)
     };
     switch(Step)
     {
-    case 1: Walk(341,-715); return;
+    case 1:
+        if ((Test==TEXT("Tour") || Test==TEXT("LongTour")) && Destination==INDEX_NONE)
+        {
+            Action(EKeys::M);
+            Action(Test==TEXT("LongTour") ? EKeys::Nine : EKeys::Eight);
+            Action(EKeys::M);
+        }
+        Walk(341,-715);
+        return;
     case 2: Walk(348,-1092); return;
     case 3: Walk(-377,-1092); return;
     case 4: Walk(-375,-931); return;
@@ -52,6 +59,12 @@ void AAkademPlayerController::Tour(float Dt)
         Move(-1,0,false,false);
         if (Stopped>.65f)
         {
+            if (!ParkTour && (Destination!=AkademNavigation::Villa || RouteStage!=(Test==TEXT("LongTour") ? 6 : 5)))
+            {
+                Report(TEXT("Circuit missed a required junction or the final garage approach"));
+                Step=101;
+                return;
+            }
             if (!ParkTour) Action(EKeys::F);
             Next(true);
         }
@@ -90,7 +103,6 @@ void AAkademPlayerController::Tour(float Dt)
     }
     if (TourPath.IsEmpty())
     {
-        using namespace AkademDistrict;
         TArray<FVector2D> Corners;
         if (ParkTour)
         {
@@ -103,25 +115,17 @@ void AAkademPlayerController::Tour(float Dt)
         }
         else
         {
-            const FVector2D Entry(Home->Point(4400,0));
-            Corners={FVector2D(P),Entry};
-            // Both loops split at B, rejoin at D and use the same driveway.
-            TArray<ELeg> Legs={ELeg::DA,ELeg::AB};
-            if (Test==TEXT("LongTour")) Legs.Append({ELeg::BC,ELeg::CD});
-            else Legs.Add(ELeg::BD);
-            Legs.Add(ELeg::DA);
-            for (auto L : Legs)
+            // Follow the exact itinerary previewed by 8/9, including the
+            // junction with the driveway and the final return to the garage.
+            const auto Route=AkademNavigation::Guidance(FVector2D(P),Destination,RouteStage);
+            if (!AkademNavigation::IsLoop(Destination) || RouteStage!=0 || Route.Points.Num()<2)
             {
-                bool First=Corners.Num()==2;
-                for (const auto& R : Roads())
-                {
-                    if (R.Leg!=L) continue;
-                    if (L==ELeg::DA && (First ? R.End.X>Entry.X : R.End.X<Entry.X)) continue;
-                    Corners.Add(R.End);
-                }
+                Step=101;
+                return;
             }
-            Corners.Add(Entry);
-            Corners.Add(FVector2D(Home->Point(0,0)));
+            Report(FString::Printf(TEXT("Circuit key=%d, %.1f m from gate, %d vertices"),
+                Destination+1,Route.Metres,Route.Points.Num()));
+            Corners=Route.Points;
         }
         for(int32 I=1; I<Corners.Num(); ++I)
         {
@@ -157,7 +161,10 @@ void AAkademPlayerController::Tour(float Dt)
     Move(Power,FMath::Clamp(float(Yaw/32),-1.f,1.f),false,false);
     if (PathIndex>=NextMark)
     {
-        Report(FString::Printf(TEXT("route %d/%d at %s kmh %.1f"),PathIndex,End,*P.ToString(),Speed));
+        const auto Route=AkademNavigation::Guidance(Here,Destination,RouteStage);
+        const auto Instruction=AkademNavigation::NextTurn(Route,FVector2D(Vehicle->GetActorForwardVector()));
+        Report(FString::Printf(TEXT("route %d/%d at %s kmh %.1f stage=%d remaining=%.1f turn=%s %.1fm"),
+            PathIndex,End,*P.ToString(),Speed,RouteStage,Route.Metres,Instruction.Text,Instruction.Metres));
         FScreenshotRequest::RequestScreenshot(ReportDir/FString::Printf(TEXT("street-%04d.png"),PathIndex),true,false);
         // Capture the towers on the final approach as well as at the stop.
         NextMark+=ParkTour && End-PathIndex<350 ? 68 : 380;

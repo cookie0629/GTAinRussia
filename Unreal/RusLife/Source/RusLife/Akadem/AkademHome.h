@@ -19,7 +19,7 @@ public:
     virtual void BeginPlay() override;
     virtual void Tick(float Dt) override;
     FVector Point(double X, double Y, double Z = 0) const;
-    int32 Nearest(const FVector& P, bool InCar) const;
+    int32 Nearest(const FVector& P, bool InCar, const FVector& View=FVector::ZeroVector) const;
     void Operate(int32 Index);
     void Restore(uint8 Mask);
     bool RecheckDoors();
@@ -28,6 +28,8 @@ public:
     uint8 State() const;
     FString Prompt(int32 Index) const;
     bool IsOpen(int32 Index) const;
+    float DoorProgress(int32 Index) const { return Doors.IsValidIndex(Index) ? Alpha[Index] : 0.f; }
+    bool DoorObstructed(int32 Index) const { return Doors.IsValidIndex(Index) && Obstructed[Index]; }
     bool Moving() const;
     static constexpr int32 Bed = 4;
     bool Lab = false;
@@ -35,6 +37,7 @@ public:
 private:
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Doors;
     UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> GaragePanels;
+    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Signals;
     UPROPERTY() TMap<uint32, TObjectPtr<UMaterialInstanceDynamic>> Paint;
     UPROPERTY() TObjectPtr<UStaticMesh> Cube;
     UPROPERTY() TObjectPtr<UMaterialInterface> Base;
@@ -42,9 +45,13 @@ private:
     float Alpha[4] = {};
     bool Open[4] = {};
     bool Obstructed[4] = {};
+    bool Paused[4] = {};
+    int32 SignalState[2] = {INDEX_NONE,INDEX_NONE};
     bool Repaired = false;
     UStaticMeshComponent* Box(FVector Location, FVector Size, uint32 Color, bool Collide = true, float Pitch = 0);
     void Door(FVector Location, FVector Size, uint32 Color, FVector Delta);
     void PositionDoor(int32 Index);
+    bool BlockedRegion(FVector Center, FVector Extent) const;
+    void UpdateSignal(int32 Index);
     void BuildLab();
 };

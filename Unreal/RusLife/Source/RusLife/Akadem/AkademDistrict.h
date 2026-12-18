@@ -18,6 +18,7 @@ struct FRoadSegment
     FVector2D End;
     int32 Lanes;
     ELeg Leg;
+    const TCHAR* Street;
 };
 
 TConstArrayView<FRoadSegment> Roads();
