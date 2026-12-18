@@ -9,4 +9,4 @@
 - [Unreal 项目](Unreal/RusLife/RusLife.uproject) 使用 UE 5.9、C++ 和 Chaos Vehicles。用 `tools/Build-Unreal.ps1 -Mode Shipping` 构建，运行 `tools/Test-Akadem.ps1 -Test Smoke -Launcher` 可检查启动与存读档。
 - 构建和运行都需要本机的 `Hero_v05.akhead`。源照片、私人模型、含人物的验证截图和试玩包只保留在本机。克隆仓库不会包含这些文件。
 
-早期《俄区生活》的技术和验证文档作为历史记录保留。本版仅使用上方的构建与启动入口。
+早期《俄区生活》的技术和验证文档已经删除,因为同学们对游戏本身的兴趣比学习俄语更大。
